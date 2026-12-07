@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Memoit.Models;
 
 namespace Memoit.Services;
 
@@ -37,6 +38,7 @@ public sealed record LayoutSettings
     public int Version { get; init; } = 6;
     public double NewNoteWidth { get; init; } = 320;
     public double NewNoteHeight { get; init; } = 300;
+    public double NewNoteFontSize { get; init; } = Note.DefaultFontSize;
     public bool AutoArrange { get; init; }
     public bool PagedExpansionActive { get; init; }
     public bool NeedsManualArrangementNotice { get; init; }
@@ -65,6 +67,8 @@ public sealed record LayoutSettings
         if (!double.IsFinite(NewNoteWidth) || NewNoteWidth < 200
             || !double.IsFinite(NewNoteHeight) || NewNoteHeight < 150)
             throw new InvalidDataException("새 메모 크기는 가로 200 DIP, 세로 150 DIP 이상의 숫자여야 합니다.");
+        if (!double.IsFinite(NewNoteFontSize) || NewNoteFontSize < Note.MinFontSize || NewNoteFontSize > Note.MaxFontSize)
+            throw new InvalidDataException($"새 메모 기본 글꼴 크기는 {Note.MinFontSize}~{Note.MaxFontSize} 사이여야 합니다.");
         if (OverlayLeft.HasValue && !double.IsFinite(OverlayLeft.Value)
             || OverlayTop.HasValue && !double.IsFinite(OverlayTop.Value)
             || OverlayColor is not null && !NoteColors.Values.Any(c => NoteColors.Matches(c, OverlayColor)))

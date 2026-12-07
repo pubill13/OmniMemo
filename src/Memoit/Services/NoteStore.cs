@@ -225,7 +225,7 @@ public sealed class NoteStore(string databasePath) : IDisposable
     {
         if (note.Id == Guid.Empty || note.Body is null || note.Color is null || !Regex.IsMatch(note.Color, "^#[0-9a-fA-F]{6}$")
             || !double.IsFinite(note.Left) || !double.IsFinite(note.Top) || !double.IsFinite(note.Width) || !double.IsFinite(note.Height)
-            || !double.IsFinite(note.FontSize) || note.Width < 36 || note.Height < 36 || note.FontSize < 10 || note.FontSize > 72
+            || !double.IsFinite(note.FontSize) || note.Width < 36 || note.Height < 36 || note.FontSize < Note.MinFontSize || note.FontSize > Note.MaxFontSize
             || !ValidPosition(note.CollapsedLeft, note.CollapsedTop) || !ValidPosition(note.ExpandedLeft, note.ExpandedTop)
             || string.IsNullOrWhiteSpace(note.FontFamily) || note.FontFamily.Length > 100)
             throw new InvalidDataException("메모의 내용 또는 창 설정이 올바르지 않습니다.");

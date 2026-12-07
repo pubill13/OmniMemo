@@ -2,10 +2,14 @@ namespace Memoit.Models;
 
 public sealed record Note
 {
+    internal const double DefaultFontSize = 16;
+    internal const double MinFontSize = 10;
+    internal const double MaxFontSize = 72;
+
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Body { get; init; } = "";
     public string Color { get; init; } = "#FFF2B2";
-    public double FontSize { get; init; } = 16;
+    public double FontSize { get; init; } = DefaultFontSize;
     public string FontFamily { get; init; } = "Malgun Gothic";
     public bool IsCollapsed { get; init; }
     public double Left { get; init; } = 100;

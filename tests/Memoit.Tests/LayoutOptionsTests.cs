@@ -13,6 +13,38 @@ namespace Memoit.Tests;
 public sealed class LayoutOptionsTests
 {
     [Fact]
+    public void NewNoteFontSizeLoadsValidatesAndApplies()
+    {
+        Sta(() =>
+        {
+            var window = new LayoutOptionsWindow(new LayoutSettings { NewNoteFontSize = 18.5 }, []);
+            try
+            {
+                window.Left = 0;
+                window.Top = 0;
+                LayoutSettings? applied = null;
+                window.ApplyRequested += (value, _) => applied = value;
+                var fontSize = Field<TextBox>(window, "newNoteFontSize");
+                Assert.Equal("18.5", fontSize.Text);
+                var dispatch = typeof(LayoutOptionsWindow).GetMethod("Dispatch", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                foreach (var invalid in new[] { "", "abc", "NaN", "Infinity", "9", "73" })
+                {
+                    fontSize.Text = invalid;
+                    dispatch.Invoke(window, null);
+                    Assert.Null(applied);
+                }
+                foreach (var (input, expected) in new[] { ("10", 10.0), ("24.5", 24.5), ("72", 72.0) })
+                {
+                    fontSize.Text = input;
+                    dispatch.Invoke(window, null);
+                    Assert.Equal(expected, applied!.NewNoteFontSize);
+                }
+            }
+            finally { window.AllowClose = true; window.Close(); }
+        });
+    }
+
+    [Fact]
     public void NewNoteSizeAppliesValidatesAndResetsWithoutChangingMonitorSettings()
     {
         Sta(() =>

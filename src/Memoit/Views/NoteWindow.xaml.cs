@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shell;
+using Memoit.Models;
 using Memoit.ViewModels;
 using Memoit.Services;
 
@@ -248,8 +249,8 @@ public partial class NoteWindow : Window
 
     private void UpdateFontSizeMenu()
     {
-        ((MenuItem)FontSizeMenu.Items[0]).IsEnabled = vm.FontSize > 10;
-        ((MenuItem)FontSizeMenu.Items[1]).IsEnabled = vm.FontSize < 72;
+        ((MenuItem)FontSizeMenu.Items[0]).IsEnabled = vm.FontSize > Note.MinFontSize;
+        ((MenuItem)FontSizeMenu.Items[1]).IsEnabled = vm.FontSize < Note.MaxFontSize;
         foreach (var item in FontSizeMenu.Items.OfType<MenuItem>().Where(item => item.IsCheckable))
             item.IsChecked = (int)item.Tag == vm.FontSize;
         FontSizeMenu.Header = $"글자 크기 · {vm.FontSize.ToString(CultureInfo.InvariantCulture)}";
@@ -257,7 +258,7 @@ public partial class NoteWindow : Window
 
     private void OnFontStep(object sender, RoutedEventArgs e)
     {
-        vm.FontSize = Math.Clamp(vm.FontSize + (int)((MenuItem)sender).Tag, 10, 72);
+        vm.FontSize = Math.Clamp(vm.FontSize + (int)((MenuItem)sender).Tag, Note.MinFontSize, Note.MaxFontSize);
         UpdateFontSizeMenu();
     }
 
