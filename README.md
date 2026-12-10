@@ -4,7 +4,7 @@ Windows 개인용 로컬 스티커 메모입니다. .NET 10 / WPF / SQLite 기�
 
 ## 실행
 
-GitHub 릴리스의 `OmniMemo-1.13.7-win-x64.zip`을 풀고 `OmniMemo.exe`를 실행하세요. 런타임이 포함되어 별도 .NET 설치가 필요하지 않습니다. 업데이트할 때는 트레이에서 기존 앱을 종료한 뒤 새 폴더의 실행 파일을 사용하세요.
+GitHub 릴리스의 `OmniMemo-1.13.8-win-x64.zip`을 풀고 `OmniMemo.exe`를 실행하세요. 런타임이 포함되어 별도 .NET 설치가 필요하지 않습니다. 업데이트할 때는 트레이에서 기존 앱을 종료한 뒤 새 폴더의 실행 파일을 사용하세요.
 
 메모·목록·패널은 작업 표시줄에 표시하지 않습니다. 트레이 아이콘에서 목록·설정·종료를 사용할 수 있습니다. Windows 설정에 따라 아이콘이 숨겨진 아이콘 영역에 있을 수 있습니다.
 
@@ -89,7 +89,7 @@ $env:PATH="$PWD\.tools\dotnet;$env:PATH"
 $env:DOTNET_CLI_HOME="$PWD\.dotnet-home"
 dotnet restore Memoit.slnx
 dotnet test Memoit.slnx -c Release --no-restore
-dotnet publish src/Memoit/Memoit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/OmniMemo-1.13.7/win-x64
+dotnet publish src/Memoit/Memoit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/OmniMemo-1.13.8/win-x64
 ```
 
 `OMNIMEMO_DATA_DIR`로 개인 데이터와 격리하여 실행할 수 있습니다. 검증 스크립트는 테스트 데이터와 자체 실행 프로세스만 사용합니다.
@@ -199,3 +199,7 @@ dotnet run --project scripts/ArrangementVerification -c Release -- --output arti
 - 대용량 메모의 편집기와 본문 전달 구조를 개선했습니다. 자동 줄바꿈과 기존 외형·저장 형식은 유지합니다.
 - 작은 메모의 입력 중앙값은 약 2.0→1.2ms, 5만 줄·505만 자는 약 9.7→1.4ms였습니다. 같은 대용량 문서에서 너비 변경 후 레이아웃 완료는 약 30초→17ms로 줄었습니다.
 - Release 테스트 292개, 1,010만 자의 자동 저장·백업 중 입력·SQLite 재열기 검증을 통과했습니다. 매우 긴 단일 줄의 줄바꿈 비용은 남아 있고 물리 키보드 한글 IME 조합은 미검증입니다. [검증 범위와 결과](docs/verification-large-note-editing.md)를 참고하세요.
+
+## 1.13.8 변경 사항
+
+- 한글 조합 중인 글자를 본문 안에 밑줄로 표시합니다. 기존 문장 중간에 입력할 때 뒤 글자가 가려지지 않습니다.

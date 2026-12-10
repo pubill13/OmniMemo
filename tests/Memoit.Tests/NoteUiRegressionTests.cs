@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -5,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using ICSharpCode.AvalonEdit.Rendering;
 using Memoit.Models;
 using Memoit.ViewModels;
 using Memoit.Views;
@@ -326,6 +328,49 @@ public sealed class NoteUiRegressionTests
             Assert.Equal(before, vm.Body);
             window.Editor.Redo();
             Assert.Equal(before + "\t추가", vm.Body);
+        }
+        finally { window.AllowClose = true; window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void KoreanCompositionMakesRoomWithoutChangingTheDocument(int offset) => Sta(() =>
+    {
+        const string body = "앞쪽뒤쪽";
+        using var vm = new NoteViewModel(new Note { Body = body, FontSize = 24 }, _ => Task.CompletedTask);
+        var window = new NoteWindow(vm);
+        try
+        {
+            var editor = window.Editor;
+            var view = editor.TextArea.TextView;
+            var composition = Assert.Single(view.ElementGenerators, generator => generator.GetType().Name == "KoreanImeComposition");
+            var updatePreview = composition.GetType().GetMethod("UpdatePreview", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            window.Show(); Pump();
+            editor.CaretOffset = offset;
+            var originalLine = Assert.Single(view.VisualLines);
+            double originalEnd = originalLine.GetVisualPosition(originalLine.VisualLength, VisualYPosition.LineTop).X;
+
+            updatePreview.Invoke(composition, ["한"]);
+            Pump();
+            var line = Assert.Single(view.VisualLines);
+            var inline = Assert.Single(line.Elements.OfType<InlineObjectElement>());
+            var text = Assert.IsType<TextBlock>(inline.Element);
+            Assert.Equal("한", text.Text);
+            Assert.Equal(editor.FontSize, text.FontSize);
+            Assert.Equal(offset, inline.RelativeTextOffset);
+            Assert.True(line.GetVisualPosition(line.VisualLength, VisualYPosition.LineTop).X > originalEnd);
+            Assert.Equal(body, vm.Body);
+            Assert.Equal(offset, editor.CaretOffset);
+            Assert.False(editor.CanUndo);
+
+            updatePreview.Invoke(composition, [""]);
+            Pump();
+            Assert.Empty(Assert.Single(view.VisualLines).Elements.OfType<InlineObjectElement>());
+            editor.TextArea.PerformTextInput("한");
+            Assert.Equal(body.Insert(offset, "한"), vm.Body);
+            editor.Undo();
+            Assert.Equal(body, vm.Body);
         }
         finally { window.AllowClose = true; window.Close(); }
     });

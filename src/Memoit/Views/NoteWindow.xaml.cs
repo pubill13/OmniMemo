@@ -49,6 +49,7 @@ public partial class NoteWindow : Window
         Editor.Options.EnableEmailHyperlinks = false;
         Editor.Options.ConvertTabsToSpaces = false;
         Editor.TextArea.IndentationStrategy = null;
+        _ = new KoreanImeComposition(this, Editor.TextArea);
         InitializeFontSizes();
         InitializeFontFamilies();
         Left = vm.Snapshot.Left; Top = vm.Snapshot.Top;
