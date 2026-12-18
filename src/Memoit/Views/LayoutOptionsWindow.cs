@@ -251,7 +251,7 @@ public sealed class LayoutOptionsWindow : Window
         Row("페이지 이동", "일반 패널에서 이전·다음을 누르세요. 미니패널이거나 패널이 숨겨져 있으면 별도 페이지 창을 사용합니다.");
 
         content.Children.Add(Section("목록·휴지통"));
-        Row("목록·검색", "목록에서 메모를 찾아 열면 해당 페이지로 이동합니다. 체크박스와 우클릭으로 여러 메모를 관리할 수 있습니다.");
+        Row("목록·검색", "검색창에서 Enter로 첫 결과를 열거나 ↓로 목록에 이동하세요. Esc로 검색어를 지웁니다. 메모를 열면 해당 페이지로 이동하고 검색한 위치에 커서를 놓습니다. 체크박스와 우클릭으로 여러 메모를 관리할 수 있습니다.");
         Row("삭제 실행 취소", "휴지통으로 옮긴 뒤 10초 동안 가장 최근 삭제를 되돌릴 수 있습니다. 목록·일반 패널 또는 별도 안내 창의 실행 취소를 누르세요.");
         Row("복원", "휴지통에서 선택한 메모를 복원할 수 있습니다.");
         Row("영구 삭제 주의", "휴지통 비우기는 검색 결과와 관계없이 휴지통 전체를 영구 삭제합니다.");
@@ -284,6 +284,7 @@ public sealed class LayoutOptionsWindow : Window
         content.Children.Add(Section("현재 버전"));
         content.Children.Add(new TextBlock { Text = version, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12) });
         content.Children.Add(Section("최근 변경"));
+        content.Children.Add(HelpText("1.14.0\n목록에서 검색어가 나온 부분을 미리 보고 Enter로 첫 결과를 엽니다. Esc로 검색어를 지울 수 있습니다. 긴 경로의 백업과 중복 메모가 있는 백업의 복원 처리를 개선했습니다."));
         content.Children.Add(HelpText("1.13.8\n메모 중간에서 한글을 입력하면 조합 중인 글자가 본문에 밑줄로 표시되어 뒤 글자가 가려지지 않습니다."));
         content.Children.Add(HelpText("1.13.7\n일반 설정에서 새 메모의 기본 글꼴 크기를 지정할 수 있습니다. 기존 메모에 저장한 글꼴과 크기는 유지합니다."));
         content.Children.Add(HelpText("1.13.6\n편집 중 메모마다 최근 100단계의 실행 취소를 지원합니다. 저장 중 이어서 입력한 내용은 다음 자동 저장에 모아서 기록합니다. 데이터 폴더의 responsiveness.log에 응답 지연과 진행 중인 작업을, last-crash.log에 처리되지 않은 .NET 예외를 기록합니다."));

@@ -22,7 +22,7 @@ public sealed class NoteStore(string databasePath) : IDisposable
     public Task InitializeAsync() => Run(() =>
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var db = Open(path);
+        using var db = Open(path, SqliteOpenMode.ReadWriteCreate);
         var version = Scalar(db, "PRAGMA user_version");
         if (version == 0 && Scalar(db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table'") == 0
             && Scalar(db, "PRAGMA application_id") == 0)
@@ -50,14 +50,13 @@ public sealed class NoteStore(string databasePath) : IDisposable
             Execute(db, $"PRAGMA user_version={SchemaVersion}", tx);
             tx.Commit();
         }
-        ValidateDatabase(db);
+        ReadValidatedDatabase(db);
     });
 
     public Task<IReadOnlyList<Note>> LoadAsync() => Run<IReadOnlyList<Note>>(() =>
     {
-        using var db = Open(path, true);
-        ValidateDatabase(db);
-        return ReadNotes(db);
+        using var db = Open(path, SqliteOpenMode.ReadOnly);
+        return ReadValidatedDatabase(db);
     });
 
     public Task SaveAsync(Note note) => SaveManyAsync([note]);
@@ -104,12 +103,12 @@ public sealed class NoteStore(string databasePath) : IDisposable
     {
         if (SamePath(source, path)) throw new InvalidOperationException("현재 데이터 파일을 복원 원본으로 사용할 수 없습니다.");
         List<Note> notes;
-        using (var incoming = Open(source, true))
+        using (var incoming = Open(source, SqliteOpenMode.ReadOnly))
         {
             long version = Scalar(incoming, "PRAGMA user_version");
             if (version == 1) { ValidateApplicationId(incoming); ValidateQuickCheck(incoming); notes = ReadNotesV1(incoming); }
             else if (version == 2) { ValidateApplicationId(incoming); ValidateQuickCheck(incoming); notes = ReadNotes(incoming, true); }
-            else { ValidateDatabase(incoming); notes = ReadNotes(incoming); }
+            else notes = ReadValidatedDatabase(incoming);
         }
         BackupCore(Path.Combine(Path.GetDirectoryName(path)!, "backups", $"before-restore-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db"));
         using var db = Open(path);
@@ -125,15 +124,15 @@ public sealed class NoteStore(string databasePath) : IDisposable
         destination = Path.GetFullPath(destination);
         if (SamePath(destination, path)) throw new InvalidOperationException("현재 데이터 파일을 백업 대상으로 사용할 수 없습니다.");
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temporary = TemporaryBackupPath(destination);
         try
         {
-            using (var original = Open(path, true))
-            using (var backup = Open(temporary))
+            using (var original = Open(path, SqliteOpenMode.ReadOnly))
+            using (var backup = Open(temporary, SqliteOpenMode.ReadWriteCreate))
             {
                 ValidateHeader(original);
                 original.BackupDatabase(backup);
-                ValidateDatabase(backup);
+                ReadValidatedDatabase(backup);
             }
             File.Move(temporary, destination, true);
         }
@@ -143,10 +142,10 @@ public sealed class NoteStore(string databasePath) : IDisposable
     private static void BackupRaw(SqliteConnection original, string destination)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temporary = TemporaryBackupPath(destination);
         try
         {
-            using (var backup = Open(temporary))
+            using (var backup = Open(temporary, SqliteOpenMode.ReadWriteCreate))
             {
                 original.BackupDatabase(backup);
                 ValidateApplicationId(backup);
@@ -158,10 +157,15 @@ public sealed class NoteStore(string databasePath) : IDisposable
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
+    // SQLite also needs room for the journal suffix on long Windows paths.
+    private static string TemporaryBackupPath(string destination) =>
+        Path.Combine(Path.GetDirectoryName(destination)!, $"{Guid.NewGuid():N}.tmp");
+
     private static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
-    private static SqliteConnection Open(string file, bool readOnly = false)
+    // A missing live database must fail the write instead of leaving an empty file behind.
+    private static SqliteConnection Open(string file, SqliteOpenMode mode = SqliteOpenMode.ReadWrite)
     {
-        var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString());
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Mode = mode, Pooling = false }.ToString());
         try { db.Open(); return db; }
         catch { db.Dispose(); throw; }
     }
@@ -174,11 +178,11 @@ public sealed class NoteStore(string databasePath) : IDisposable
     private static void ValidateApplicationId(SqliteConnection db) { if (Scalar(db, "PRAGMA application_id") != ApplicationId) throw new InvalidDataException("OmniMemo 데이터베이스가 아닙니다."); }
     private static void ValidateQuickCheck(SqliteConnection db) { using var c = db.CreateCommand(); c.CommandText = "PRAGMA quick_check"; if (!string.Equals(c.ExecuteScalar()?.ToString(), "ok", StringComparison.Ordinal)) throw new InvalidDataException("데이터베이스가 손상되었습니다."); }
 
-    private static void ValidateDatabase(SqliteConnection db)
+    private static List<Note> ReadValidatedDatabase(SqliteConnection db)
     {
         ValidateHeader(db);
         ValidateQuickCheck(db);
-        _ = ReadNotes(db);
+        return ReadNotes(db);
     }
 
     private static List<Note> ReadNotesV1(SqliteConnection db)
@@ -192,7 +196,7 @@ public sealed class NoteStore(string databasePath) : IDisposable
             n = n with { ExpandedLeft = n.Left, ExpandedTop = n.Top };
             ValidateNote(n); notes.Add(n);
         }
-        return notes.OrderByDescending(n => n.UpdatedAt).ToList();
+        return ValidateAndSortNotes(notes);
     }
 
     private static List<Note> ReadNotes(SqliteConnection db, bool legacy = false)
@@ -217,6 +221,16 @@ public sealed class NoteStore(string databasePath) : IDisposable
             ValidateNote(note);
             notes.Add(note);
         }
+        return ValidateAndSortNotes(notes);
+    }
+
+    private static List<Note> ValidateAndSortNotes(List<Note> notes)
+    {
+        // Distinct SQLite text keys can parse to one Guid and overwrite each other on restore.
+        var ids = new HashSet<Guid>();
+        foreach (var note in notes)
+            if (!ids.Add(note.Id))
+                throw new InvalidDataException("같은 식별자를 가진 메모가 여러 개 있어 데이터를 불러올 수 없습니다.");
         return notes.OrderByDescending(n => n.UpdatedAt).ToList();
     }
 

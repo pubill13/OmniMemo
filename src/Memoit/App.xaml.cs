@@ -103,16 +103,30 @@ public partial class App : Application
         list.NewNoteRequested += () => RunOperation(NewNoteAsync, "NewNote");
         list.OpenNoteRequested += id => RunOperation(async () =>
         {
-            if (notes.TryGetValue(id, out var vm) && vm.Snapshot.DeletedAt is null)
-            { vm.SetVisible(true); RevealPage(id); ShowNote(vm); await vm.FlushAsync(); }
+            if (!notes.TryGetValue(id, out var vm) || vm.Snapshot.DeletedAt is not null) return;
+            vm.SetVisible(true);
+            RevealPage(id);
+            ShowNote(vm);
+            var target = windows[id];
+            if (!target.IsLoaded) await Dispatcher.Yield(DispatcherPriority.Loaded);
+            if (!await vm.FlushAsync()) throw new IOException("메모의 표시 상태를 저장하지 못했습니다. 저장 다시 시도를 이용하세요.");
+            // RunOperation disables existing windows. Restore the destination before transferring keyboard focus.
+            target.IsEnabled = true;
+            target.OpenFromList(list.SearchText);
         }, "OpenNote");
         list.DeleteRequested += id => RunOperation(() => DeleteSelectedAsync([id]), "DeleteNote");
         list.DeleteSelectedRequested += ids => RunOperation(() => DeleteSelectedAsync(ids), "DeleteSelectedNotes");
         list.HideRequested += id => RunOperation(async () =>
         {
-            if (!notes.TryGetValue(id, out var vm)) return;
+            if (!notes.TryGetValue(id, out var vm) || !vm.Snapshot.IsVisible || vm.Snapshot.DeletedAt is not null) return;
             vm.SetVisible(false);
-            if (await vm.FlushAsync() && windows.Remove(id, out var window)) { window.Hide(); windows[id] = window; }
+            if (!await vm.FlushAsync())
+            {
+                vm.SetVisible(true);
+                Error("저장에 실패해 메모를 숨기지 않았습니다.");
+                return;
+            }
+            if (windows.TryGetValue(id, out var window)) window.Hide();
         }, "HideNote");
         list.SettingsRequested += () => { if (!busy) ShowSettings(); };
         list.TrashRequested += ShowTrashWindow;

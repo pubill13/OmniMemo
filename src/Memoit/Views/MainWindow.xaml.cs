@@ -1,7 +1,5 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Memoit.Models;
@@ -11,6 +9,7 @@ namespace Memoit.Views;
 public partial class MainWindow : Window
 {
     private List<Note> _notes = [];
+    private bool refreshingSelection;
     public bool AllowClose { get; set; }
     public string SearchText => SearchBox.Text;
     public bool ShowingTrash => false;
@@ -23,9 +22,7 @@ public partial class MainWindow : Window
     public event Action<Guid>? HideRequested;
     public event Action<IReadOnlyList<Guid>>? DeleteSelectedRequested;
     public event Action? SearchChanged;
-    private readonly HashSet<Guid> selected = [];
-    private bool refreshingSelection;
-    public IReadOnlyList<Guid> SelectedIds => selected.ToArray();
+    public IReadOnlyList<Guid> SelectedIds => NoteList.SelectedItems.Cast<NoteRow>().Select(row => row.Id).ToArray();
     public void SetUndoContent(UIElement? content) => UndoHost.Content = content;
 
     public MainWindow()
@@ -36,8 +33,7 @@ public partial class MainWindow : Window
 
     public void SetNotes(IEnumerable<Note> notes, bool trash = false)
     {
-        _notes = notes.Where(n => n.DeletedAt is null).ToList();
-        selected.RemoveWhere(id => !_notes.Any(n => n.Id == id));
+        _notes = notes.Where(n => n.DeletedAt is null).OrderByDescending(n => n.UpdatedAt).ToList();
         RefreshList();
     }
 
@@ -48,79 +44,142 @@ public partial class MainWindow : Window
         if (NoteList is null) return;
         var focused = Keyboard.FocusedElement as FrameworkElement;
         Guid? focusedId = NoteList.IsKeyboardFocusWithin && focused?.DataContext is NoteRow focusedRow ? focusedRow.Id : null;
+        var selected = SelectedIds.ToHashSet();
         var query = SearchText.Trim();
-        var items = _notes.Where(n => (n.DeletedAt != null) == ShowingTrash && n.Body.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(n => n.UpdatedAt).Select(n => new NoteRow(n, ShowingTrash, selected.Contains(n.Id))).ToList();
-        selected.IntersectWith(items.Select(row => row.Id));
+        var items = new List<NoteRow>();
+        foreach (var note in _notes)
+        {
+            int match = note.Body.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+            if (match >= 0) items.Add(new NoteRow(note, match, query.Length));
+        }
+
         refreshingSelection = true;
         try
         {
             NoteList.ItemsSource = items;
-            foreach (var row in items.Where(row => row.IsSelected)) NoteList.SelectedItems.Add(row);
+            foreach (var row in items.Where(row => selected.Contains(row.Id))) NoteList.SelectedItems.Add(row);
         }
         finally { refreshingSelection = false; }
         if (focusedId is Guid id && items.FirstOrDefault(row => row.Id == id) is { } replacement)
-        {
-            NoteList.UpdateLayout();
-            if (NoteList.ItemContainerGenerator.ContainerFromItem(replacement) is ListBoxItem container) container.Focus();
-        }
-        SectionLabel.Text = $"{(ShowingTrash ? "휴지통" : "전체 메모")} · {items.Count}개";
+            FocusRow(replacement);
         EmptyLabel.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyLabel.Text = query.Length > 0 ? "검색 결과가 없습니다." : ShowingTrash ? "휴지통이 비어 있습니다." : "메모가 없습니다. 새 메모로 시작하세요.";
-        ActiveButton.FontWeight = ShowingTrash ? FontWeights.Normal : FontWeights.Bold;
-        TrashButton.FontWeight = ShowingTrash ? FontWeights.Bold : FontWeights.Normal;
-        DeleteSelectedButton.IsEnabled = !ShowingTrash && selected.Count > 0;
+        EmptyLabel.Text = query.Length > 0 ? "검색 결과가 없습니다. 다른 검색어를 입력해 보세요." : "새 메모를 눌러 시작하세요.";
+        UpdateSelection();
+    }
+
+    private void FocusRow(NoteRow row)
+    {
+        NoteList.ScrollIntoView(row);
+        NoteList.UpdateLayout();
+        if (NoteList.ItemContainerGenerator.ContainerFromItem(row) is ListBoxItem container) container.Focus();
+    }
+
+    private void UpdateSelection()
+    {
+        int count = NoteList.SelectedItems.Count;
+        DeleteSelectedButton.IsEnabled = count > 0;
+        string status = string.IsNullOrWhiteSpace(SearchText)
+            ? $"전체 메모 {_notes.Count}개" : $"검색 결과 {NoteList.Items.Count}개 / 전체 {_notes.Count}개";
+        if (count > 0) status += $" · {count}개 선택";
+        if (SectionLabel.Text == status) return;
+        SectionLabel.Text = status;
+        if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            UIElementAutomationPeer.CreatePeerForElement(SectionLabel)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e) { RefreshList(); SearchChanged?.Invoke(); }
+    private void OnClearSearch(object sender, RoutedEventArgs e) { SearchBox.Clear(); SearchBox.Focus(); }
     private void OnActive(object sender, RoutedEventArgs e)
     {
-        RefreshRequested?.Invoke(); RefreshList(); SearchChanged?.Invoke();
+        RefreshRequested?.Invoke();
+        SearchChanged?.Invoke();
     }
     private void OnTrash(object sender, RoutedEventArgs e) => TrashRequested?.Invoke();
     private void OnNew(object sender, RoutedEventArgs e) => NewNoteRequested?.Invoke();
     private void OnSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
-    private void OnOpen(object sender, MouseButtonEventArgs e) { if (!ShowingTrash && NoteList.SelectedItem is NoteRow row) OpenNoteRequested?.Invoke(row.Id); }
-    private void OnOpenButton(object sender, RoutedEventArgs e) => OpenNoteRequested?.Invoke((Guid)((Button)sender).Tag);
     private void OnDeleteSelected(object sender, RoutedEventArgs e) => DeleteSelectedRequested?.Invoke(SelectedIds);
-    private void OnCheckSelection(object sender, RoutedEventArgs e)
-    { if (sender is CheckBox box && box.Tag is Guid id) { if (box.IsChecked == true) selected.Add(id); else selected.Remove(id); DeleteSelectedButton.IsEnabled = !ShowingTrash && selected.Count > 0; } }
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (refreshingSelection) return;
-        foreach (NoteRow row in e.AddedItems) { selected.Add(row.Id); row.IsSelected = true; }
-        foreach (NoteRow row in e.RemovedItems) { selected.Remove(row.Id); row.IsSelected = false; }
-        DeleteSelectedButton.IsEnabled = !ShowingTrash && selected.Count > 0;
-    }
-    private void OnRowRightClick(object sender, MouseButtonEventArgs e)
-    { if (sender is FrameworkElement element && element.Tag is Guid id && !selected.Contains(id)) { selected.Add(id); RefreshList(); } }
-    private void OnContextOpen(object sender, RoutedEventArgs e) => OpenNoteRequested?.Invoke(ContextId(sender));
-    private void OnContextHide(object sender, RoutedEventArgs e) => HideRequested?.Invoke(ContextId(sender));
-    private void OnContextDelete(object sender, RoutedEventArgs e) => DeleteRequested?.Invoke(ContextId(sender));
-    private static Guid ContextId(object sender) => ((NoteRow)((MenuItem)sender).DataContext).Id;
-    private void OnListKeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter && !ShowingTrash && NoteList.SelectedItem is NoteRow row) { OpenNoteRequested?.Invoke(row.Id); e.Handled = true; } }
-    private void OnKeyDown(object sender, KeyEventArgs e)
-    {
-        if (Keyboard.Modifiers != ModifierKeys.Control) return;
-        if (e.Key == Key.N) { NewNoteRequested?.Invoke(); e.Handled = true; }
-        if (e.Key == Key.F) { FocusSearch(); e.Handled = true; }
+        if (!refreshingSelection) UpdateSelection();
     }
 
-    private sealed class NoteRow(Note note, bool trash, bool selected) : System.ComponentModel.INotifyPropertyChanged
+    private void OnRowPressed(object sender, MouseButtonEventArgs e)
+    {
+        // Listen on the card so double-clicks on a checkbox or scrollbar never open an unrelated selection.
+        if (e.ClickCount != 2) return;
+        OpenNoteRequested?.Invoke(RowId(sender));
+        e.Handled = true;
+    }
+    private void OnRowRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: NoteRow row } && !NoteList.SelectedItems.Contains(row))
+            NoteList.SelectedItems.Add(row);
+    }
+    private static Guid RowId(object sender) => ((NoteRow)((FrameworkElement)sender).DataContext).Id;
+    private void OnOpenButton(object sender, RoutedEventArgs e) => OpenNoteRequested?.Invoke(RowId(sender));
+    private void OnContextHide(object sender, RoutedEventArgs e) => HideRequested?.Invoke(RowId(sender));
+    private void OnContextDelete(object sender, RoutedEventArgs e) => DeleteRequested?.Invoke(RowId(sender));
+    private void OnListKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.OriginalSource is not ListBoxItem { DataContext: NoteRow row }) return;
+        OpenNoteRequested?.Invoke(row.Id);
+        e.Handled = true;
+    }
+    private void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (e.Key == Key.N) { NewNoteRequested?.Invoke(); e.Handled = true; }
+            if (e.Key == Key.F) { FocusSearch(); e.Handled = true; }
+            return;
+        }
+        if (Keyboard.Modifiers != ModifierKeys.None || !SearchBox.IsKeyboardFocused) return;
+        if (e.Key == Key.Escape && SearchText.Length > 0) { SearchBox.Clear(); e.Handled = true; }
+        if (NoteList.Items.Count == 0 || NoteList.Items[0] is not NoteRow first) return;
+        if (e.Key == Key.Enter) { OpenNoteRequested?.Invoke(first.Id); e.Handled = true; }
+        if (e.Key == Key.Down) { FocusRow(first); e.Handled = true; }
+    }
+
+    private sealed class NoteRow(Note note, int match, int length)
     {
         public Guid Id => note.Id;
         public string Title => note.Title;
-        public string Preview => note.Body.Length > 180 ? note.Body[..180] + "…" : note.Body;
         public string Color => note.Color;
-        public string Modified => note.UpdatedAt.ToLocalTime().ToString("yyyy.MM.dd HH:mm");
-        public Visibility TrashVisibility => trash ? Visibility.Visible : Visibility.Collapsed;
-        public Visibility ActiveVisibility => trash ? Visibility.Collapsed : Visibility.Visible;
-        private bool isSelected = selected;
-        public bool IsSelected
+        public bool CanHide => note.IsVisible;
+        public string Details => note.UpdatedAt.ToLocalTime().ToString("yyyy.MM.dd HH:mm")
+            + (note.IsVisible ? "" : " · 숨김") + (note.IsCollapsed ? " · 접힘" : "") + (note.IsPinned ? " · 항상 위" : "");
+
+        // Only realized cards need an excerpt. Bound the work even for multi-megabyte, single-line notes.
+        private (string Before, string Match, string After)? preview;
+        private (string Before, string Match, string After) Preview => preview ??= GetPreview();
+        public string Before => Preview.Before;
+        public string Match => Preview.Match;
+        public string After => Preview.After;
+        public Visibility PreviewVisibility => Before.Length + Match.Length + After.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        private (string, string, string) GetPreview()
         {
-            get => isSelected;
-            set { if (value == isSelected) return; isSelected = value; PropertyChanged?.Invoke(this, new(nameof(IsSelected))); }
+            const int limit = 140;
+            string body = note.Body;
+            int start = Math.Max(0, match - 12);
+            if (start > 0 && char.IsLowSurrogate(body[start])) start--;
+            int end = start + Math.Min(limit, body.Length - start);
+            if (end < body.Length && char.IsHighSurrogate(body[end - 1])) end--;
+            string excerpt = body[start..end];
+            string tail = end < body.Length ? "…" : "";
+            if (length == 0)
+            {
+                var content = excerpt.AsSpan().TrimStart();
+                int firstLine = content.IndexOfAny('\r', '\n');
+                if (firstLine >= 0) content = content[(firstLine + 1)..].TrimStart();
+                else if (content.Length <= 80 && tail.Length == 0) return ("", "", "");
+                return (content.ToString() + tail, "", "");
+            }
+
+            excerpt = excerpt.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
+            int from = match - start;
+            int to = Math.Min(end, match + length) - start;
+            return ((start > 0 ? "…" : "") + excerpt[..from], excerpt[from..to], excerpt[to..] + tail);
         }
-        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     }
 }

@@ -19,10 +19,16 @@ public sealed partial class TrashWindow : Window
     {
         InitializeComponent();
         search.TextChanged += (_, _) => Refresh();
+        clearSearch.Click += (_, _) => { search.Clear(); search.Focus(); };
         deleteSelected.Click += (_, _) => PermanentDeleteSelectedRequested?.Invoke(SelectedIds);
         emptyTrash.Click += (_, _) => EmptyTrashRequested?.Invoke(notes.Select(n => n.Id).ToArray());
         list.SelectionChanged += (_, _) => UpdateSelection();
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { Close(); e.Handled = true; } };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { Close(); e.Handled = true; }
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            { search.Focus(); search.SelectAll(); e.Handled = true; }
+        };
         Refresh();
     }
 

@@ -39,6 +39,7 @@ $log=New-Object 'System.Collections.Generic.List[string]'
 $helper=New-Object System.Windows.Forms.Form
 $helper.Text='OmniMemo isolated external hotkey test'
 $helper.Width=240; $helper.Height=100; $helper.ShowInTaskbar=$false
+. "$PSScriptRoot/EditorSmoke.ps1"
 function Condition($p,$v) { New-Object System.Windows.Automation.PropertyCondition $p,$v }
 function Named($root,[string]$name) { $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(Condition ([System.Windows.Automation.AutomationElement]::NameProperty) $name)) }
 function Roots { [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,(Condition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty) $process.Id)) }
@@ -162,21 +163,21 @@ try {
  $first=Wait-For { foreach($w in (Notes)) { return $w } } 'first note'
  if($EdgeChecksOnly) { Test-EdgeInteractions $first; return }
  Drag-Note $first 140 12
- $editor=Named $first '메모 내용'; $editor.SetFocus()
+ $editor=Named $first '메모 내용'; Set-EditorFocus $first
  [EnabledRecorder]::Start($first)
- foreach($v in @('a','ab','abc','abcd')) { Set-Text $first '메모 내용' $v; Start-Sleep -Milliseconds 130; Check $editor.Current.HasKeyboardFocus ('Editor retains focus after '+$v.Length+' characters') }
+ foreach($v in @('a','ab','abc','abcd')) { Set-Text $first '메모 내용' $v; Start-Sleep -Milliseconds 130; Check (Test-EditorFocus $editor) ('Editor retains focus after '+$v.Length+' characters') }
  Start-Sleep -Milliseconds 750
- Check $editor.Current.HasKeyboardFocus 'Editor retains focus after autosave'
+ Check (Test-EditorFocus $editor) 'Editor retains focus after autosave'
  Set-Text $first '메모 내용' ''
  foreach($character in 'abcdefghijkl'.ToCharArray()) {
-  Check ($editor.Current.HasKeyboardFocus -and [HotkeySmokeNative]::GetForegroundWindow() -eq [IntPtr]$first.Current.NativeWindowHandle) 'Target focused before keyboard input'
+  Check ((Test-EditorFocus $editor) -and [HotkeySmokeNative]::GetForegroundWindow() -eq [IntPtr]$first.Current.NativeWindowHandle) 'Target focused before keyboard input'
   [System.Windows.Forms.SendKeys]::SendWait([string]$character)
   Start-Sleep -Milliseconds 220
  }
  Start-Sleep -Milliseconds 750
  $value=$editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
  Check ($value -eq 'abcdefghijkl') 'Continuous keyboard typing survives max-delay and idle autosave without lost or reordered characters'
- Check $editor.Current.HasKeyboardFocus 'Keyboard focus stays in editor after continuous typing'
+ Check (Test-EditorFocus $editor) 'Keyboard focus stays in editor after continuous typing'
  Check ([EnabledRecorder]::Disabled -eq 0) 'Typing never disables the note'
  [EnabledRecorder]::Stop($first)
  Drag-Note $first 140 12

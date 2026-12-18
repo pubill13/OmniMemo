@@ -43,7 +43,10 @@ function Wait-For([scriptblock]$probe,[string]$description) {
  throw ('Timed out: '+$description)
 }
 function Check([bool]$value,[string]$description) { if(-not $value) { throw $description }; $log.Add('PASS: '+$description); Write-Output ('PASS: '+$description) }
-function Invoke-Element($element) { $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Invoke-Element($element) {
+ if(!$element){throw ("Missing control at "+$MyInvocation.ScriptLineNumber)}
+ $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
 function Rect($window) { $r=New-Object HotkeySmokeNative+RECT; if(-not [HotkeySmokeNative]::GetWindowRect([IntPtr]$window.Current.NativeWindowHandle,[ref]$r)) { throw 'GetWindowRect failed' }; $r }
 function Notes { foreach($w in (Roots)) { if((Named $w '메모 내용') -or (Named $w '접힌 메모, 클릭하여 펼치기')) { $w } } }
 function Panel { foreach($w in (Roots)) { if($w.Current.Name -eq 'OmniMemo · 정렬 옵션' -and -not $w.Current.IsOffscreen) { return $w } } }
@@ -139,8 +142,20 @@ function File-Dialog([string]$title,[string]$path,[string]$buttonPattern){
   foreach($e in $edits){if($e.Current.AutomationId -eq '1001' -or $e.Current.Name -match '파일 이름|File name'){return $e}}
  } 'filename edit'
  $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($path)
- $button=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,(Condition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty) ([System.Windows.Automation.ControlType]::Button))) | Where-Object {$_.Current.Name -match $buttonPattern} | Select-Object -First 1
- Invoke-Element $button
+ # The Windows open dialog can expose IDOK as a split button instead of a Button.
+ $button=Wait-For {
+  foreach($item in $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,(Condition ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) '1'))){
+   if($item.Current.IsEnabled -and $item.Current.Name -match $buttonPattern){return $item}
+  }
+ } $title
+ $invoke=$null
+ if($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)){
+  $invoke.Invoke()
+ } else {
+  $edit.SetFocus()
+  if($dialog.Current.ProcessId -ne $process.Id -or [HotkeySmokeNative]::GetForegroundWindow() -ne [IntPtr]$dialog.Current.NativeWindowHandle){ throw 'File dialog lost focus' }
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+ }
 }
 try {
  New-Item -ItemType Directory -Path $env:OMNIMEMO_DATA_DIR | Out-Null
@@ -149,7 +164,7 @@ try {
  $note=Wait-For {foreach($w in (Notes)){return $w}} 'note'
  Set-Text $note '메모 내용' 'BACKUP_ORIGINAL_191'
  Start-Sleep -Milliseconds 800
- $panel=Wait-For {Root-Named 'OmniMemo · 데스크톱 패널'} 'panel'
+ $panel=Wait-For {Root-Named 'OmniMemo · 패널'} 'panel'
  Invoke-Element (Named $panel '설정')
  $settings=Wait-For {Root-Named 'OmniMemo · 설정'} 'settings'
  Select-Tab $settings '백업'
@@ -164,7 +179,7 @@ try {
  Invoke-Element (Named $panel '설정')
  $settings=Wait-For {Root-Named 'OmniMemo · 설정'} 'settings reopened'
  Select-Tab $settings '백업'
- Invoke-Element (Named $settings '백업에서 복원…')
+ Invoke-Element (Wait-For {Named $settings '백업에서 복원…'} 'restore backup command')
  File-Dialog '메모 백업 복원' $backup '^(열기|Open)'
  Invoke-Element (Dialog-Button '^(예|Yes)')
  Invoke-Element (Dialog-Button '^(확인|OK)')
@@ -172,23 +187,25 @@ try {
  Check $true 'Manual backup restore replaces isolated edited content'
  if($settings -and -not $settings.Current.IsOffscreen){$settings.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()}
  Delete-Note $note
- Send-Chord 0x46
+ Invoke-Element (Named $panel '목록·검색')
  $list=Wait-For {Root-Named 'OmniMemo · 메모 목록'} 'list'
- Invoke-Element (Named $list '휴지통')
- Invoke-Element (Wait-For {Named $list '복원'} 'restore button')
- Invoke-Element (Named $list '전체 메모')
+ Invoke-Element (Named $list '휴지통 열기')
+ $trash=Wait-For {Root-Named 'OmniMemo · 휴지통'} 'trash'
+ Invoke-Element (Wait-For {Named $trash '복원'} 'restore button')
+ $trash.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
  $note=Wait-For {foreach($w in (Notes)){return $w}} 'trash restored note'
  Check $true 'Trash row Restore button restores note'
  Delete-Note $note
- Invoke-Element (Named $list '휴지통')
- Invoke-Element (Wait-For {Named $list '영구 삭제'} 'permanent delete')
+ Invoke-Element (Named $list '휴지통 열기')
+ $trash=Wait-For {Root-Named 'OmniMemo · 휴지통'} 'trash'
+ Invoke-Element (Wait-For {Named $trash '영구 삭제'} 'permanent delete')
  Invoke-Element (Dialog-Button '^(아니요|No)')
- Check ($null -ne (Named $list '영구 삭제')) 'Permanent delete cancel preserves isolated trash'
- Invoke-Element (Named $list '영구 삭제')
+ Check ($null -ne (Named $trash '영구 삭제')) 'Permanent delete cancel preserves isolated trash'
+ Invoke-Element (Named $trash '영구 삭제')
  Invoke-Element (Dialog-Button '^(예|Yes)')
- [void](Wait-For {if($null -eq (Named $list '영구 삭제')){return $true}} 'permanent deleted')
+ [void](Wait-For {if($null -eq (Named $trash '영구 삭제')){return $true}} 'permanent deleted')
  Check $true 'Permanent delete confirm removes isolated trash'
-} catch {$log.Add('FAIL: '+$_.Exception.Message);throw} finally {
+} catch {$log.Add('FAIL: '+$_.Exception.Message);Write-Output $_.ScriptStackTrace;throw} finally {
  if($process){if(-not $process.HasExited){Stop-Process -Id $process.Id};$process.Dispose()}
  [void][HotkeySmokeNative]::SetCursorPos($cursor.X,$cursor.Y)
  $helper.Dispose();$env:OMNIMEMO_DATA_DIR=$previous

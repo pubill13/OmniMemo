@@ -33,6 +33,42 @@ public sealed class NoteStoreTests : IDisposable
         Assert.Equal("99", Assert.Single(await store.LoadAsync()).Body);
     }
 
+    [Fact]
+    public async Task BackupInDeepDirectoryWithLongNameRemainsReadable()
+    {
+        using var store = new NoteStore(Database);
+        await store.InitializeAsync();
+        var note = new Note { Body = "긴 백업 경로 검증" };
+        await store.SaveAsync(note);
+        var target = Path.Combine(directory, new string('x', 233 - directory.Length) + ".db");
+        await store.BackupAsync(target);
+        using var copy = new NoteStore(target);
+        Assert.Equal(note, Assert.Single(await copy.LoadAsync()));
+        Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task MissingLiveDatabaseIsNotRecreatedBySaveOrDelete()
+    {
+        using var store = new NoteStore(Database);
+        await store.InitializeAsync();
+        var note = new Note { Body = "원본" };
+        await store.SaveAsync(note);
+        string moved = Path.Combine(directory, "moved.db");
+        File.Move(Database, moved);
+
+        await Assert.ThrowsAsync<SqliteException>(() => store.SaveAsync(note with { Body = "새 내용" }));
+        Assert.False(File.Exists(Database));
+        await Assert.ThrowsAsync<SqliteException>(() => store.DeletePermanentlyAsync(note.Id));
+        Assert.False(File.Exists(Database));
+
+        File.Move(moved, Database);
+        Assert.Equal(note, Assert.Single(await store.LoadAsync()));
+        var edited = note with { Body = "재시도" };
+        await store.SaveAsync(edited);
+        Assert.Equal(edited, Assert.Single(await store.LoadAsync()));
+    }
+
     [Theory]
     [InlineData("Pretendard")]
     [InlineData("NanumGothic")]
@@ -160,6 +196,46 @@ public sealed class NoteStoreTests : IDisposable
         }
         await Assert.ThrowsAsync<InvalidDataException>(() => store.RestoreAsync(backup));
         Assert.Equal(note, Assert.Single(await store.LoadAsync()));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task RestoreRejectsDuplicateLogicalNoteIdsBeforeReplacingData(int version)
+    {
+        using var store = new NoteStore(Database);
+        await store.InitializeAsync();
+        var live = new Note { Body = "보존할 메모" };
+        await store.SaveAsync(live);
+        string source = Path.Combine(directory, "duplicates.db");
+        CreateV1(source, new Note { Body = "첫 번째" });
+        using (var db = new SqliteConnection($"Data Source={source};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            // Both keys are distinct SQLite strings, but represent the same Guid.
+            command.CommandText = """
+                INSERT INTO notes SELECT replace(id,'-',''),'두 번째',color,font_size,
+                    left_pos,top_pos,width,height,is_visible,is_pinned,created_at,updated_at,deleted_at FROM notes;
+                """;
+            command.ExecuteNonQuery();
+            if (version >= 2)
+            {
+                command.CommandText = "ALTER TABLE notes ADD COLUMN font_family TEXT NOT NULL DEFAULT 'Malgun Gothic'; ALTER TABLE notes ADD COLUMN is_collapsed INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=2";
+                command.ExecuteNonQuery();
+            }
+            if (version == 3)
+            {
+                command.CommandText = "ALTER TABLE notes ADD COLUMN collapsed_left REAL; ALTER TABLE notes ADD COLUMN collapsed_top REAL; ALTER TABLE notes ADD COLUMN expanded_left REAL; ALTER TABLE notes ADD COLUMN expanded_top REAL; PRAGMA user_version=3";
+                command.ExecuteNonQuery();
+            }
+        }
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.RestoreAsync(source));
+        Assert.Equal(live, Assert.Single(await store.LoadAsync()));
+        Assert.Equal(2L, ReadScalar(source, "SELECT COUNT(*) FROM notes"));
+        Assert.False(Directory.Exists(Path.Combine(directory, "backups")));
     }
 
     [Fact]

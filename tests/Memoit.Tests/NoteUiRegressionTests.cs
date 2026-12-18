@@ -18,6 +18,122 @@ namespace Memoit.Tests;
 [Collection("WPF")]
 public sealed class NoteUiRegressionTests
 {
+    [Theory]
+    [InlineData(430)]
+    [InlineData(580)]
+    public void ListSearchShowsMatchedExcerptAndKeepsActionsVisible(int width) => Sta(() =>
+    {
+        var window = new MainWindow { AllowClose = true, Width = width };
+        try
+        {
+            var matching = new Note
+            {
+                Body = "주간 회의\n" + new string('가', 100_000) + "😊이번 주 배포 Release 일정\n추가 사항",
+                IsVisible = false, IsCollapsed = true, IsPinned = true
+            };
+            window.SetNotes([new Note { Body = "다른 메모" }, matching, new Note { Body = "Release", DeletedAt = DateTimeOffset.UtcNow }]);
+            window.Show(); Pump();
+            var search = (TextBox)window.FindName("SearchBox");
+            var clear = (Button)window.FindName("ClearSearchButton");
+            var list = (ListBox)window.FindName("NoteList");
+            Assert.False(clear.IsVisible);
+            search.Text = " release "; Pump();
+            Assert.True(clear.IsVisible);
+            Assert.Single(list.Items.Cast<object>());
+            var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+            Assert.Equal("주간 회의", System.Windows.Automation.AutomationProperties.GetName(row));
+            Render(window, $"memo-search-{width}.png");
+            var previewBlock = Assert.Single(Descendants<TextBlock>(row), text => text.Inlines.Count == 3);
+            var runs = previewBlock.Inlines.OfType<System.Windows.Documents.Run>().ToArray();
+            Assert.Equal("Release", runs[1].Text);
+            Assert.NotNull(runs[1].Background);
+            string preview = string.Concat(runs.Select(run => run.Text));
+            Assert.Contains("배포 Release 일정", preview);
+            Assert.True(preview.Length < 160);
+            Assert.Contains(Descendants<TextBlock>(row), text => text.Text.Contains("숨김 · 접힘 · 항상 위"));
+            Assert.Equal("검색 결과 1개 / 전체 2개", ((TextBlock)window.FindName("SectionLabel")).Text);
+            var root = (FrameworkElement)window.Content;
+            foreach (var button in Descendants<Button>(root))
+            {
+                var bounds = button.TransformToAncestor(root).TransformBounds(new Rect(button.RenderSize));
+                Assert.True(bounds.Left >= 0 && bounds.Right <= root.ActualWidth);
+            }
+            Guid? opened = null;
+            window.OpenNoteRequested += id => opened = id;
+            Assert.Single(Descendants<Button>(row), button => Equals(button.Content, "열기"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(matching.Id, opened);
+            clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            Assert.Equal("", window.SearchText);
+            Assert.Equal(2, list.Items.Count);
+            Assert.False(clear.IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void ListCheckboxesTrackOnlyVisibleSelectionAfterFilteringAndRefresh() => Sta(() =>
+    {
+        var window = new MainWindow { AllowClose = true };
+        try
+        {
+            var first = new Note { Body = "발주 목록\n수요일까지 확인", Color = "#FFDDE7" };
+            var second = new Note { Body = "프로젝트 일정", Color = "#DCEBFA" };
+            window.SetNotes([first, second]);
+            window.Show(); Pump();
+            var list = (ListBox)window.FindName("NoteList");
+            var status = (TextBlock)window.FindName("SectionLabel");
+            var delete = (Button)window.FindName("DeleteSelectedButton");
+            foreach (var box in Descendants<CheckBox>(list))
+            {
+                var toggle = (System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.ToggleButtonAutomationPeer(box);
+                toggle.Toggle();
+            }
+            Pump();
+            Assert.Equal(2, window.SelectedIds.Count);
+            Assert.Equal(2, list.SelectedItems.Count);
+            Assert.Contains("2개 선택", status.Text);
+            Assert.True(delete.IsEnabled);
+            Render(window, "memo-selected.png");
+            ((TextBox)window.FindName("SearchBox")).Text = "수요일";
+            window.SetNotes([second, first with { Body = "수요일까지 확인 완료" }]); Pump();
+            Assert.True(Assert.Single(Descendants<CheckBox>(list)).IsChecked);
+            Assert.Contains("1개 선택", status.Text);
+            IReadOnlyList<Guid>? removed = null;
+            window.DeleteSelectedRequested += ids => removed = ids;
+            delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(first.Id, Assert.Single(removed!));
+            ((TextBox)window.FindName("SearchBox")).Text = "결과 없음"; Pump();
+            Assert.Empty(window.SelectedIds);
+            Assert.False(delete.IsEnabled);
+            Assert.True(((TextBlock)window.FindName("EmptyLabel")).IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void OpeningFromListExpandsTileAndMovesCaretWithoutSelectingOrChangingContent() => Sta(() =>
+    {
+        string body = "업무 메모\n" + string.Concat(Enumerable.Repeat("일정\r\n", 100)) + "배포 Release";
+        using var vm = new NoteViewModel(new Note { Body = body, IsCollapsed = true }, _ => Task.CompletedTask);
+        var window = new NoteWindow(vm) { AllowClose = true };
+        try
+        {
+            window.Show(); Pump();
+            window.OpenFromList(" release "); Pump();
+            Assert.False(window.IsCollapsed);
+            Assert.Equal(body.IndexOf("Release", StringComparison.Ordinal), window.Editor.CaretOffset);
+            Assert.Equal(0, window.Editor.SelectionLength);
+            Assert.True(window.Editor.VerticalOffset > 0);
+            window.Editor.Select(1, 2);
+            window.OpenFromList(""); Pump();
+            Assert.Equal(1, window.Editor.SelectionStart);
+            Assert.Equal(2, window.Editor.SelectionLength);
+            Assert.Equal(body, vm.Body);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void BundledFontsResolveRealKoreanGlyphsAndMenuSelection() => Sta(() =>
     {

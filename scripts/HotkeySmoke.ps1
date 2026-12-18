@@ -34,6 +34,7 @@ $log=New-Object 'System.Collections.Generic.List[string]'
 $helper=New-Object System.Windows.Forms.Form
 $helper.Text='OmniMemo isolated external hotkey test'
 $helper.Width=240; $helper.Height=100; $helper.ShowInTaskbar=$false
+. "$PSScriptRoot/EditorSmoke.ps1"
 function Condition($p,$v) { New-Object System.Windows.Automation.PropertyCondition $p,$v }
 function Named($root,[string]$name) { $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(Condition ([System.Windows.Automation.AutomationElement]::NameProperty) $name)) }
 function Roots { [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,(Condition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty) $process.Id)) }
@@ -126,14 +127,14 @@ try {
  Check (@(Notes | Where-Object { Is-Tile $_ }).Count -eq 0) 'Same collapse toggle expands visible notes'
  $note=@(Notes)[0]
  [void][HotkeySmokeNative]::SetForegroundWindow([IntPtr]$note.Current.NativeWindowHandle)
- (Named $note '메모 내용').SetFocus()
+ Set-EditorFocus $note
  Send-Chord 0x20 $false
  Check (Is-Tile $note) 'Local shortcut collapses focused note only'
  Check (@(Notes | Where-Object { Is-Tile $_ }).Count -eq 1) 'Local shortcut leaves other note expanded'
  Send-Chord 0x50
- [void](Wait-For { Root-Named 'OmniMemo · 데스크톱 패널' } 'panel toggle open')
+ [void](Wait-For { Root-Named 'OmniMemo · 패널' } 'panel toggle open')
  Send-Chord 0x50
- Check ($null -eq (Root-Named 'OmniMemo · 데스크톱 패널')) 'Same panel shortcut hides panel'
+ Check ($null -eq (Root-Named 'OmniMemo · 패널')) 'Same panel shortcut hides panel'
  Send-Chord 0x52
  Check (@(Notes | Where-Object { Is-Tile $_ }).Count -eq 1) 'Retired arrange shortcut does not run'
 } finally {

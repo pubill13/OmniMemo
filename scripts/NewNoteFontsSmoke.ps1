@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Executable,[string]$ArtifactsDirectory='artifacts/verification',[switch]$ShowOverlay)
+﻿param([Parameter(Mandatory=$true)][string]$Executable,[string]$ArtifactsDirectory='artifacts/verification',[switch]$ShowOverlay)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Windows.Forms,System.Drawing
 Add-Type @"
@@ -34,6 +34,7 @@ $log=New-Object 'System.Collections.Generic.List[string]'
 $helper=New-Object System.Windows.Forms.Form
 $helper.Text='OmniMemo isolated external hotkey test'
 $helper.Width=240; $helper.Height=100; $helper.ShowInTaskbar=$false
+. "$PSScriptRoot/EditorSmoke.ps1"
 function Condition($p,$v) { New-Object System.Windows.Automation.PropertyCondition $p,$v }
 function Named($root,[string]$name) { $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(Condition ([System.Windows.Automation.AutomationElement]::NameProperty) $name)) }
 function Roots { [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,(Condition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty) $process.Id)) }
@@ -170,7 +171,7 @@ try {
  $r=Rect $second
  Check (-not (Is-Tile $second)) 'New note opens expanded'
  Check ([Math]::Abs($r.Left-($work.Left+8*$scale)) -le 2 -and [Math]::Abs($r.Top-($work.Top+8*$scale)) -le 2) 'Panel selected-color note appears at configured origin'
- Check ((Named $second '메모 내용').Current.HasKeyboardFocus) 'New note editor has keyboard focus'
+ Check (Wait-For { Test-EditorFocus (Named $second '메모 내용') } 'New note keyboard focus') 'New note editor has keyboard focus'
  Check ([bool](Wait-For {Named $panel '분홍 · 보이는 메모 2개 · 선택됨'} 'pink two')) 'Panel selected color inherited by new note'
  Set-Text $second '메모 내용' '두 번째 분홍 메모'
  $handles=@(Notes | ForEach-Object {$_.Current.NativeWindowHandle})
@@ -182,12 +183,12 @@ try {
  $still=Rect $first
  Check ($still.Left -eq $tile.Left -and $still.Top -eq $tile.Top) 'Existing tile is not moved by note creation'
  Note-Menu $third '메모 색상' '파랑'
- (Named $third '메모 내용').SetFocus()
+ Set-EditorFocus $third
  $handles=@(Notes | ForEach-Object {$_.Current.NativeWindowHandle})
  Send-Chord 0x4E
  $fourth=Wait-For {Latest-Note $handles} 'global shortcut new note'
  Check ([bool](Wait-For {Named $panel '파랑 · 보이는 메모 2개'} 'blue two')) 'Global creation inherits last active note color'
- Check ((Named $fourth '메모 내용').Current.HasKeyboardFocus) 'Global creation focuses editor'
+ Check (Wait-For { Test-EditorFocus (Named $fourth '메모 내용') } 'New note keyboard focus') 'Global creation focuses editor'
  Capture-Window $panel 'color-counts.png'
  Start-Sleep -Milliseconds 1000
  $saved=Config

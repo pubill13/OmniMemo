@@ -4,7 +4,15 @@ Windows 개인용 로컬 스티커 메모입니다. .NET 10 / WPF / SQLite 기�
 
 ## 실행
 
-GitHub 릴리스의 `OmniMemo-1.13.8-win-x64.zip`을 풀고 `OmniMemo.exe`를 실행하세요. 런타임이 포함되어 별도 .NET 설치가 필요하지 않습니다. 업데이트할 때는 트레이에서 기존 앱을 종료한 뒤 새 폴더의 실행 파일을 사용하세요.
+[OmniMemo 1.14.0 다운로드 및 릴리즈 노트](https://github.com/pubill13/OmniMemo/releases/tag/v1.14.0) · Windows x64
+
+`OmniMemo-1.14.0-win-x64.zip`을 새 폴더에 풀고 `OmniMemo.exe`를 실행하세요. .NET 10 런타임이 포함됩니다. 업데이트 전에는 설정의 백업 탭에서 전체 메모를 백업하고 트레이에서 기존 앱을 종료하세요. 실행 파일의 경로가 바뀌었다면 자동 시작 설정도 확인하세요.
+
+## 1.14.0 변경 사항
+
+- 목록에서 검색어에 맞는 본문 일부를 강조합니다. 검색칸에서 Enter로 첫 메모를 열거나 ↓로 결과로 이동할 수 있습니다. Esc는 검색어를 지웁니다. 목록과 휴지통 모두 `Ctrl+F`로 검색할 수 있습니다.
+- 접힌 메모나 다른 페이지의 메모도 목록에서 바로 펼칩니다. 일치 위치에 커서를 놓고 선택 영역을 만들지 않아 이어서 입력해도 찾은 글자가 유지됩니다.
+- 동일한 메모 ID가 다른 표기로 중복된 백업을 걸러냅니다. 실행 중 원본 DB가 사라진 경우 빈 DB로 작업을 계속하지 않습니다. 긴 경로에서 백업이 실패하는 경우를 줄였습니다. 기존 DB v3 형식을 유지합니다.
 
 메모·목록·패널은 작업 표시줄에 표시하지 않습니다. 트레이 아이콘에서 목록·설정·종료를 사용할 수 있습니다. Windows 설정에 따라 아이콘이 숨겨진 아이콘 영역에 있을 수 있습니다.
 
@@ -89,7 +97,7 @@ $env:PATH="$PWD\.tools\dotnet;$env:PATH"
 $env:DOTNET_CLI_HOME="$PWD\.dotnet-home"
 dotnet restore Memoit.slnx
 dotnet test Memoit.slnx -c Release --no-restore
-dotnet publish src/Memoit/Memoit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/OmniMemo-1.13.8/win-x64
+dotnet publish src/Memoit/Memoit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/OmniMemo-1.14.0/win-x64
 ```
 
 `OMNIMEMO_DATA_DIR`로 개인 데이터와 격리하여 실행할 수 있습니다. 검증 스크립트는 테스트 데이터와 자체 실행 프로세스만 사용합니다.

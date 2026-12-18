@@ -44,6 +44,10 @@ public sealed class TrashWindowTests
         Assert.Equal(2, requested!.Count);
         window.SetNotes([second]); Assert.Equal(second.Id, Assert.Single(window.SelectedIds));
         Field<TextBox>(window, "search").Text = "missing"; Assert.Empty(window.SelectedIds);
+        Field<Button>(window, "clearSearch").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("", Field<TextBox>(window, "search").Text);
+        Assert.Same(second, Assert.Single(list.Items.Cast<Note>()));
+        Assert.Empty(window.SelectedIds);
         bool closed = false; window.Closed += (_, _) => closed = true; window.Close(); Assert.True(closed);
         var reopened = new TrashWindow(); Assert.Empty(reopened.SelectedIds); reopened.Close();
     });

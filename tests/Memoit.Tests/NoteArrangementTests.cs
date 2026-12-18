@@ -85,7 +85,7 @@ public sealed class NoteArrangementTests
         var area = new Rect(-300, -100, 160, 140);
         var result = NoteArrangement.ArrangeExpanded(notes, area, new MonitorLayout(), corner);
         Assert.False(result.UsedCascade);
-        Assert.Equal(1, result.Bounds.Count);
+        Assert.Single(result.Bounds);
         Assert.Equal(4, result.SkippedTiles);
         Assert.All(result.Bounds.Values, b => Assert.True(area.Contains(b)));
     }

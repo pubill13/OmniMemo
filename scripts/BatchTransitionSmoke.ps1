@@ -34,6 +34,7 @@ $log=New-Object 'System.Collections.Generic.List[string]'
 $helper=New-Object System.Windows.Forms.Form
 $helper.Text='OmniMemo isolated external hotkey test'
 $helper.Width=240; $helper.Height=100; $helper.ShowInTaskbar=$false
+. "$PSScriptRoot/EditorSmoke.ps1"
 function Condition($p,$v) { New-Object System.Windows.Automation.PropertyCondition $p,$v }
 function Named($root,[string]$name) { $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(Condition ([System.Windows.Automation.AutomationElement]::NameProperty) $name)) }
 function Roots { [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,(Condition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty) $process.Id)) }
@@ -129,10 +130,10 @@ try {
  $expanded=Rect $tile
  Check (-not (Is-Tile $tile)) 'Individual click expands tile'
  Check ([Math]::Abs($before.Left-$expanded.Left) -le 1 -and [Math]::Abs($before.Top-$expanded.Top) -le 1) 'Individual expansion stays at clicked tile origin'
- $editor=Named $tile '메모 내용'; $editor.SetFocus()
+ $editor=Named $tile '메모 내용'; Set-EditorFocus $tile
  foreach($char in 'abcdef'.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$char); Start-Sleep -Milliseconds 120 }
  Start-Sleep -Milliseconds 750
- Check ($editor.Current.HasKeyboardFocus) 'Typing after batch and individual expansion keeps focus through save'
+ Check (Test-EditorFocus $editor) 'Typing after batch and individual expansion keeps focus through save'
  Check ($editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq 'abcdef') 'Typed characters are retained'
  if($ShowOverlay) {
   $overlay=Wait-For { foreach($w in (Roots)) { if($w.Current.Name -eq 'OmniMemo · 데스크톱 패널') { return $w } } } 'overlay'

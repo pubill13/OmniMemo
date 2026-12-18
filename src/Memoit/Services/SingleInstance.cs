@@ -14,7 +14,8 @@ public sealed class SingleInstance : IDisposable
 
     public SingleInstance(string dataPath)
     {
-        string identity = WindowsIdentity.GetCurrent().User?.Value + "|" + Path.GetFullPath(dataPath).ToUpperInvariant();
+        string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataPath));
+        string identity = WindowsIdentity.GetCurrent().User?.Value + "|" + directory.ToUpperInvariant();
         pipeName = "Memoit-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24];
         mutex = new Mutex(true, @"Local\" + pipeName, out bool created);
         IsFirst = created;

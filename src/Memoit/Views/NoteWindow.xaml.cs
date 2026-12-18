@@ -39,6 +39,20 @@ public partial class NoteWindow : Window
 
     public bool EditorHasFocus => Editor.IsKeyboardFocusWithin;
 
+    public void OpenFromList(string searchText)
+    {
+        if (IsCollapsed) ToggleCollapsed(false);
+        Activate();
+        Editor.Focus();
+        string query = searchText.Trim();
+        if (query.Length == 0) return;
+        int match = vm.Body.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+        if (match < 0) return;
+        // Place the caret without selecting text that the next keystroke could overwrite.
+        Editor.Select(match, 0);
+        Editor.TextArea.Caret.BringCaretToView();
+    }
+
     public NoteWindow(NoteViewModel vm)
     {
         this.vm = vm;
