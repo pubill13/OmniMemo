@@ -23,7 +23,6 @@ public partial class MainWindow : Window
     public event Action<IReadOnlyList<Guid>>? DeleteSelectedRequested;
     public event Action? SearchChanged;
     public IReadOnlyList<Guid> SelectedIds => NoteList.SelectedItems.Cast<NoteRow>().Select(row => row.Id).ToArray();
-    public void SetUndoContent(UIElement? content) => UndoHost.Content = content;
 
     public MainWindow()
     {

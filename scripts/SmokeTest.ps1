@@ -14,6 +14,9 @@ public static class OmniSmokeNative {
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int GetWindowLong(IntPtr h, int index);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint command);
+ [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+ [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint message, IntPtr w, IntPtr l);
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
 }
@@ -138,6 +141,25 @@ try {
     Assert-Smoke ($persisted.Replace("`r`n", "`n") -eq $testText.Replace("`r`n", "`n")) 'Korean body survives restart'
     Save-WindowImage $note.Window 'reopened.png'
     $handle = [IntPtr]$note.Window.Current.NativeWindowHandle
+    $cross = Find-Name $note.Window '메모 삭제'
+    Assert-Smoke ($null -ne $cross) 'Note cross exposes the delete command'
+    $cross.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $dialog = Wait-For {
+        $popup = [OmniSmokeNative]::GetWindow($handle, 6) # GW_ENABLEDPOPUP
+        if ($popup -ne [IntPtr]::Zero -and $popup -ne $handle -and [OmniSmokeNative]::IsWindowVisible($popup)) {
+            $element = [System.Windows.Automation.AutomationElement]::FromHandle($popup)
+            if ($element.Current.ProcessId -eq $process.Id -and $element.Current.Name -eq '메모 삭제') { return $popup }
+        }
+    } 'owned delete confirmation after pressing the note cross'
+    # DM_GETDEFID returns the default action in the low word. IDNO is 7 on every Windows language.
+    $defaultId = [OmniSmokeNative]::SendMessage($dialog, 0x400, [IntPtr]0, [IntPtr]0).ToInt64() -band 0xffff
+    Assert-Smoke ($defaultId -eq 7) 'Deletion requires explicit confirmation and defaults to No'
+    Save-WindowImage ([System.Windows.Automation.AutomationElement]::FromHandle($dialog)) 'confirm-delete.png'
+    $no = [System.Windows.Automation.AutomationElement]::FromHandle([OmniSmokeNative]::GetDlgItem($dialog, 7))
+    $no.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-For { -not [OmniSmokeNative]::IsWindowVisible($dialog) -and $note.Window.Current.IsEnabled } 'delete cancelled'
+    $afterCancel = $note.Editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+    Assert-Smoke ([OmniSmokeNative]::IsWindowVisible($handle) -and $afterCancel -ceq $persisted) 'Cancelling deletion keeps the original window and Korean body'
     [void][OmniSmokeNative]::PostMessage($handle, 0x10, [IntPtr]0, [IntPtr]0)
     $null = Wait-For { -not [OmniSmokeNative]::IsWindowVisible($handle) } 'WM_CLOSE hides note'
     Assert-Smoke (-not $process.HasExited) 'Hiding note keeps process alive'

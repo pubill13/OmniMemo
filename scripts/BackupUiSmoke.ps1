@@ -111,10 +111,19 @@ function Windows-Named([string]$name) {
  [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants,$match) | Where-Object { -not $_.Current.IsOffscreen }
 }
 function Root-Named([string]$name) { Windows-Named $name | Select-Object -First 1 }
-function Delete-Note($note) {
- Invoke-Element (Named $note '메모 설정')
- $action=Wait-For { foreach($w in (Roots)) { $item=Named $w '휴지통으로 이동'; if($item -and -not $item.Current.IsOffscreen){ return $item } } } 'delete menu'
- Invoke-Element $action
+function Delete-Note($note,[switch]$Cross) {
+ $handle=[IntPtr]$note.Current.NativeWindowHandle
+ if($Cross){
+  Invoke-Element (Named $note '메모 삭제')
+ } else {
+  Invoke-Element (Named $note '메모 설정')
+  Invoke-Element (Wait-For {Visible-Named '휴지통으로 이동'} 'delete menu')
+ }
+ $dialog=Wait-For {Root-Named '메모 삭제'} 'delete confirmation'
+ $yes=Wait-For { $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(Condition ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) '6')) } 'confirm deletion'
+ Invoke-Element $yes
+ [void](Wait-For { -not [HotkeySmokeNative]::IsWindowVisible($handle) -and $panel.Current.IsEnabled } 'confirmed move to trash')
+ Check ($null -eq (Visible-Named '삭제 실행 취소') -and $null -eq (Root-Named 'OmniMemo · 삭제 실행 취소')) 'No undo notice after confirmed deletion'
 }
 function Select-Tab($root,[string]$name) { (Named $root $name).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 200 }
 function Visible-Named([string]$name) { foreach($w in (Roots)) { $all=$w.FindAll([System.Windows.Automation.TreeScope]::Descendants,(Condition ([System.Windows.Automation.AutomationElement]::NameProperty) $name)); foreach($el in $all) {if(-not $el.Current.IsOffscreen){return $el}} } }
@@ -186,7 +195,7 @@ try {
  $note=Wait-For {foreach($w in (Notes)){if((Named $w '메모 내용').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq 'BACKUP_ORIGINAL_191'){return $w}}} 'restored original text'
  Check $true 'Manual backup restore replaces isolated edited content'
  if($settings -and -not $settings.Current.IsOffscreen){$settings.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()}
- Delete-Note $note
+ Delete-Note $note -Cross
  Invoke-Element (Named $panel '목록·검색')
  $list=Wait-For {Root-Named 'OmniMemo · 메모 목록'} 'list'
  Invoke-Element (Named $list '휴지통 열기')
@@ -194,7 +203,7 @@ try {
  Invoke-Element (Wait-For {Named $trash '복원'} 'restore button')
  $trash.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
  $note=Wait-For {foreach($w in (Notes)){return $w}} 'trash restored note'
- Check $true 'Trash row Restore button restores note'
+ Check ((Named $note '메모 내용').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq 'BACKUP_ORIGINAL_191') 'Trash row Restore recovers the note deleted via the cross'
  Delete-Note $note
  Invoke-Element (Named $list '휴지통 열기')
  $trash=Wait-For {Root-Named 'OmniMemo · 휴지통'} 'trash'

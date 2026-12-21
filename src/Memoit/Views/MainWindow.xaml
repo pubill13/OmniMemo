@@ -113,9 +113,6 @@
             <TextBlock x:Name="EmptyLabel" Text="새 메모를 눌러 시작하세요." TextWrapping="Wrap" TextAlignment="Center"
                        HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#526277" IsHitTestVisible="False"/>
         </Grid>
-        <StackPanel Grid.Row="5">
-            <ContentControl x:Name="UndoHost"/>
-            <TextBlock Text="창을 닫아도 트레이에서 계속 실행됩니다." Foreground="#566478" FontSize="12" Margin="0,10,0,0"/>
-        </StackPanel>
+        <TextBlock Grid.Row="5" Text="창을 닫아도 트레이에서 계속 실행됩니다." Foreground="#566478" FontSize="12" Margin="0,10,0,0"/>
     </Grid>
 </Window>

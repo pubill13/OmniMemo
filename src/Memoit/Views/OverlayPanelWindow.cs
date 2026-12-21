@@ -17,7 +17,6 @@ public sealed partial class OverlayPanelWindow : Window
     private readonly List<ToggleButton> colorChips = [];
     private readonly int[] colorCounts = new int[7];
     private readonly List<(Button Button, string Description, string[] Commands)> shortcutButtons = [];
-    private readonly ContentControl undoHost = new();
     private string? selectedColor;
     private Dictionary<string, string> hotkeys = [];
     private readonly ToggleButton pinned = new();
@@ -95,7 +94,6 @@ public sealed partial class OverlayPanelWindow : Window
         filtered.Children.Add(Row(Button("선택 색상 접기", () => CollapseRequested?.Invoke(true, SelectedColor)), Button("선택 색상 펼치기", () => CollapseRequested?.Invoke(false, SelectedColor))));
         content.Children.Add(new Expander { Header = "색상별 조작", IsExpanded = false, Content = filtered, Margin = new Thickness(2, 12, 2, 0), Foreground = Brush("#526079") });
         content.Children.Add(status); AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        content.Children.Add(undoHost);
         BuildCompactContent();
         RefreshSettings(settings);
         pinned.Checked += (_, _) => Changed(); pinned.Unchecked += (_, _) => Changed();
@@ -107,7 +105,6 @@ public sealed partial class OverlayPanelWindow : Window
     }
 
     public void SetPages(IReadOnlyList<PageDisplay> displays) => pages.SetPages(displays);
-    public void SetUndoContent(UIElement? content) => undoHost.Content = content;
     public void SetNotes(IEnumerable<Note> notes)
     {
         var counts = new int[colorCounts.Length];

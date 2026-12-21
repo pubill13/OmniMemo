@@ -228,9 +228,9 @@ public sealed class OverlayPanelTests
                     Assert.Single(chips, c => c.IsChecked == true);
                     ((IToggleProvider)new ToggleButtonAutomationPeer(chips[1])).Toggle();
                     Assert.True(chips[1].IsChecked);
-                    var undo = new Button { Content = "실행 취소" }; panel.SetUndoContent(undo);
-                    panel.ShowStatus("완료"); Assert.Contains(undo, Descendants(panel));
-                    panel.SetUndoContent(null); Assert.DoesNotContain(undo, Descendants(panel));
+                    panel.ShowStatus("완료");
+                    Assert.Contains(Descendants(panel).OfType<TextBlock>(), b => b.Text == "완료");
+                    Assert.DoesNotContain(Descendants(panel).OfType<Button>(), b => AutomationProperties.GetName(b) == "삭제 실행 취소");
                     buttons.Single(b => Equals(b.Content, "선택 색상 펼치기")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert.False(collapsed); Assert.Equal("#FFF2B3", selected);
                     string? command = null; panel.CommandRequested += value => command = value;

@@ -114,8 +114,8 @@ public partial class App : Application
             target.IsEnabled = true;
             target.OpenFromList(list.SearchText);
         }, "OpenNote");
-        list.DeleteRequested += id => RunOperation(() => DeleteSelectedAsync([id]), "DeleteNote");
-        list.DeleteSelectedRequested += ids => RunOperation(() => DeleteSelectedAsync(ids), "DeleteSelectedNotes");
+        list.DeleteRequested += id => RunOperation(() => DeleteNotesAsync(list, [id]), "DeleteNote");
+        list.DeleteSelectedRequested += ids => RunOperation(() => DeleteNotesAsync(list, ids), "DeleteSelectedNotes");
         list.HideRequested += id => RunOperation(async () =>
         {
             if (!notes.TryGetValue(id, out var vm) || !vm.Snapshot.IsVisible || vm.Snapshot.DeletedAt is not null) return;
@@ -187,7 +187,7 @@ public partial class App : Application
                 if (await vm.FlushAsync()) target.Hide();
                 else { vm.SetVisible(true); Error("저장에 실패해 메모를 숨기지 않았습니다."); }
             }, "HideNote");
-            window.DeleteRequested += () => RunOperation(() => DeleteNotesAsync([vm.Snapshot.Id], false), "DeleteNote");
+            window.DeleteRequested += () => RunOperation(() => DeleteNotesAsync(target, [vm.Snapshot.Id]), "DeleteNote");
             window.Activated += (_, _) => RecordNoteActivation(target);
             window.CollapsedStateChanged += () => DetachFromPages(vm.Snapshot.Id);
             window.SourceInitialized += (_, _) => ApplyInitialNotePlacement(target, vm.Snapshot.Id);
@@ -295,7 +295,6 @@ public partial class App : Application
         if (!await FlushAllAsync()) throw new IOException("저장하지 못한 변경이 있어 복원을 중단했습니다.");
         await store.RestoreAsync(dialog.FileName);
 
-        ClearDeleteUndo();
         ClearPageSession();
         CloseNoteWindows();
         foreach (var vm in notes.Values) vm.Dispose();
@@ -323,7 +322,6 @@ public partial class App : Application
                 SelectedMonitor = layoutPanel.SelectedMonitorId });
         shuttingDown = true;
         if (pageWindow is not null) { pageWindow.AllowClose = true; pageWindow.Close(); }
-        ClearDeleteUndo();
         CloseNoteWindows();
         if (list is not null) { list.AllowClose = true; list.Close(); }
         if (trashWindow is not null) { trashWindow.AllowClose = true; trashWindow.Close(); trashWindow = null; }

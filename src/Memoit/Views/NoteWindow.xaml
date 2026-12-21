@@ -43,10 +43,11 @@
        <MenuItem Header="노랑" Tag="#FFF2B3" Click="OnColor"/><MenuItem Header="분홍" Tag="#FFDDE7" Click="OnColor"/><MenuItem Header="초록" Tag="#DEF0D8" Click="OnColor"/><MenuItem Header="파랑" Tag="#DCEBFA" Click="OnColor"/><MenuItem Header="보라" Tag="#EAE0F7" Click="OnColor"/><MenuItem Header="흰색" Tag="#FAFAF5" Click="OnColor"/>
       </MenuItem>
       <MenuItem x:Name="FontFamilyMenu" Header="글꼴" SubmenuOpened="OnFontFamilyMenuOpened"/><MenuItem x:Name="FontSizeMenu" Header="글자 크기" SubmenuOpened="OnFontMenuOpened"/>
-      <MenuItem Header="메모 목록 / 검색" InputGestureText="Ctrl+F" Click="OnSearch"/><MenuItem Header="설정…" Click="OnLayoutOptions"/><Separator/><MenuItem Header="휴지통으로 이동" Click="OnDelete"/>
+      <MenuItem Header="메모 목록 / 검색" InputGestureText="Ctrl+F" Click="OnSearch"/><MenuItem Header="설정…" Click="OnLayoutOptions"/><Separator/>
+      <MenuItem Header="메모 숨기기" Click="OnHide"/><MenuItem Header="휴지통으로 이동" Click="OnDelete"/>
      </ContextMenu></Button.ContextMenu>
     </Button>
-    <Button Grid.Column="5" Content="×" ToolTip="메모 숨기기 (목록에서 다시 열 수 있습니다)" AutomationProperties.Name="메모 숨기기" Click="OnHide"/>
+    <Button Grid.Column="5" Content="×" ToolTip="메모 삭제 (휴지통으로 이동)" AutomationProperties.Name="메모 삭제" Click="OnDelete"/>
    </Grid>
    <editor:TextEditor x:Name="Editor" x:FieldModifier="public" Grid.Row="1" FontFamily="{Binding ResolvedFontFamily}" FontSize="{Binding FontSize}" WordWrap="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent" Padding="8,7" AutomationProperties.Name="메모 내용">
     <editor:TextEditor.Resources>

@@ -34,8 +34,8 @@ public partial class App
             overlayPanel.CollapseRequested += (collapsed, color) => RunFilteredCollapsed(collapsed, color);
             overlayPanel.PageRequested += ChangeExpandedPage;
             overlayPanel.PreferencesChanged += SaveOverlayPreferences;
-            overlayPanel.CompactChanged += () => { RefreshPageControls(); RelocatePanelUndo(); };
-            overlayPanel.Hidden += () => { SaveOverlayPreferences(); RefreshPageControls(); RelocatePanelUndo(); };
+            overlayPanel.CompactChanged += RefreshPageControls;
+            overlayPanel.Hidden += () => { SaveOverlayPreferences(); RefreshPageControls(); };
             overlayPanel.Left = layoutSettings.OverlayLeft ?? SystemParameters.WorkArea.Right - overlayPanel.Width - 16;
             overlayPanel.Top = layoutSettings.OverlayTop ?? SystemParameters.WorkArea.Top + 16;
         }

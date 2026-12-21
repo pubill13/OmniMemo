@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -99,26 +100,22 @@ internal sealed class CompactVerificationApp(string output, bool interactive) : 
             Require(Field("pageWindow") is Window { IsVisible: false }, "Normal panel did not reclaim page navigation.");
             checks.Add("Paged expansion uses standalone pager in mini mode and panel controls in normal mode.");
 
-            var sample = Notes.Values.First().Snapshot;
-            Call("ShowDeleteUndo", (IReadOnlyList<TrashChange>)new[] { new TrashChange(sample, DateTimeOffset.UtcNow) }, false, new Point(100, 100));
-            var notice = (UndoNotice)Field("undoNotice")!;
-            notice.Advance(TimeSpan.FromSeconds(7), false);
-            var remaining = typeof(UndoNotice).GetField("remaining", Private)!;
-            var before = (TimeSpan)remaining.GetValue(notice)!;
+            const string errorMessage = "저장에 실패했습니다.";
+            panel.ShowStatus(errorMessage, true);
             panel.SetCompact(true); await Settle();
-            Require(ReferenceEquals(notice, Field("undoNotice")), "Compact transition replaced undo notice.");
-            Require((TimeSpan)remaining.GetValue(notice)! <= before, "Compact transition reset undo timeout.");
-            Require(Field("undoWindow") is Window { IsVisible: true }, "Compact transition hid undo action.");
+            var indicator = (Button)typeof(OverlayPanelWindow).GetField("compactError", Private)!.GetValue(panel)!;
+            Require(indicator.IsVisible, "Mini panel lost the save error indicator.");
             panel.SetCompact(false); await Settle();
-            Require(ReferenceEquals(notice, Field("undoNotice")), "Return transition replaced undo notice.");
-            notice.Advance(TimeSpan.FromSeconds(4), false);
-            Require(Field("undoNotice") is null, "Undo timeout did not expire after reparenting.");
-            checks.Add("Undo notice reparenting preserves the same instance and remaining expiry time across mode switches.");
+            var status = (TextBlock)typeof(OverlayPanelWindow).GetField("status", Private)!.GetValue(panel)!;
+            Require(status.IsVisible && status.Text == errorMessage, "Expanded panel lost the save error message.");
+            panel.ShowStatus("저장 완료");
+            panel.SetCompact(true); await Settle();
+            Require(!indicator.IsVisible, "Mini panel still shows the resolved error.");
+            checks.Add("Save errors survive panel mode transitions and their indicator clears after success.");
         }
         catch (Exception ex) { error = ex.ToString(); }
         finally
         {
-            Call("ClearDeleteUndo");
             foreach (var window in NoteWindows.Values.ToArray()) { window.AllowClose = true; window.Close(); }
             if (Field("pageWindow") is PagerWindow pager) { pager.AllowClose = true; pager.Close(); }
             if (Field("overlayPanel") is OverlayPanelWindow panel) { panel.AllowClose = true; panel.Close(); }

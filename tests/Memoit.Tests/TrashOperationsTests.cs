@@ -2,7 +2,6 @@ using System.Windows.Threading;
 using Memoit.Models;
 using Memoit.Services;
 using Memoit.ViewModels;
-using Memoit.Views;
 using Xunit;
 
 namespace Memoit.Tests;
@@ -90,17 +89,24 @@ public sealed class TrashOperationsTests
     });
 
     [Fact]
-    public Task NoticePausesAndExpiresOnlyOnce() => Sta(() =>
+    public Task TrashCanRestoreSavedNoteWithoutAnInMemoryDeletionRecord() => Sta(async () =>
     {
-        using var notice = new UndoNotice(2);
-        int expired = 0; notice.Expired += () => expired++;
-        notice.Advance(TimeSpan.FromSeconds(9), false);
-        notice.Advance(TimeSpan.FromSeconds(30), true);
-        Assert.Equal(0, expired);
-        notice.Advance(TimeSpan.FromSeconds(1), false);
-        notice.Advance(TimeSpan.FromSeconds(10), false);
-        Assert.Equal(1, expired);
-        return Task.CompletedTask;
+        var saved = new Note { Body = "기존 메모", IsCollapsed = true, Color = "#FFDDE7" };
+        Task Save(Note note) { saved = note; return Task.CompletedTask; }
+        using (var active = new NoteViewModel(saved, Save))
+        {
+            active.Body = "삭제 직전에 입력한 내용";
+            Assert.Single((await TrashOperations.DeleteAsync([active])).Succeeded);
+        }
+        Assert.NotNull(saved.DeletedAt);
+        Assert.False(saved.IsVisible);
+        using var reloaded = new NoteViewModel(saved, Save);
+        Assert.True(await TrashOperations.RestoreAsync(reloaded, saved with { DeletedAt = null, IsVisible = true }));
+        Assert.True(saved.IsVisible);
+        Assert.Null(saved.DeletedAt);
+        Assert.Equal("삭제 직전에 입력한 내용", saved.Body);
+        Assert.True(saved.IsCollapsed);
+        Assert.Equal("#FFDDE7", saved.Color);
     });
 
     private static Task Sta(Func<Task> test)

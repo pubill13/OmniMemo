@@ -112,6 +112,38 @@ public sealed class NoteUiRegressionTests
     });
 
     [Fact]
+    public void NoteCrossRequestsDeletionAndHideRemainsASeparateMenuCommand() => Sta(() =>
+    {
+        using var vm = new NoteViewModel(new Note { Body = "보관할 메모" }, _ => Task.CompletedTask);
+        var window = new NoteWindow(vm);
+        int deletes = 0, hides = 0;
+        window.DeleteRequested += () => deletes++;
+        window.HideRequested += (_, _) => hides++;
+        try
+        {
+            window.Show(); Pump();
+            var cross = Assert.Single(Descendants<Button>(window), b => Equals(b.Content, "×"));
+            Assert.Equal("메모 삭제", System.Windows.Automation.AutomationProperties.GetName(cross));
+            cross.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, deletes);
+            Assert.Equal(0, hides);
+            Assert.True(window.IsVisible);
+            Assert.Null(vm.Snapshot.DeletedAt);
+            Assert.Equal("보관할 메모", vm.Body);
+
+            var more = Assert.Single(Descendants<Button>(window), b => Equals(b.Content, "⋯"));
+            var items = more.ContextMenu!.Items.OfType<MenuItem>();
+            Assert.Single(items, i => Equals(i.Header, "휴지통으로 이동")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(2, deletes);
+            Assert.Equal(0, hides);
+            Assert.Single(items, i => Equals(i.Header, "메모 숨기기")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(1, hides);
+            Assert.Equal(2, deletes);
+        }
+        finally { window.AllowClose = true; window.Close(); }
+    });
+
+    [Fact]
     public void OpeningFromListExpandsTileAndMovesCaretWithoutSelectingOrChangingContent() => Sta(() =>
     {
         string body = "업무 메모\n" + string.Concat(Enumerable.Repeat("일정\r\n", 100)) + "배포 Release";
