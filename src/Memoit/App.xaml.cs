@@ -164,6 +164,11 @@ public partial class App : Application
         using var operation = responsiveness?.Track("CreateNoteModel");
         var vm = new NoteViewModel(note, store.SaveAsync, isNew) { Responsiveness = responsiveness };
         vm.Saved += OnNoteSaved;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(NoteViewModel.IsDeleteLocked) && list?.IsVisible == true)
+                RefreshList();
+        };
 
         notes.Add(note.Id, vm);
         return vm;
@@ -291,7 +296,7 @@ public partial class App : Application
     {
         var dialog = new OpenFileDialog { Title = "메모 백업 복원", Filter = "OmniMemo 백업 (*.db)|*.db", CheckFileExists = true };
         if (dialog.ShowDialog(layoutPanel) != true) return;
-        if (Dialogs.Show("현재 메모 전체를 선택한 백업으로 교체합니다. 현재 데이터는 안전 백업으로 보관합니다.\n계속할까요?", "백업 복원", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (Dialogs.Show("잠긴 메모를 포함한 현재 메모 전체를 선택한 백업으로 교체합니다. 현재 데이터는 안전 백업으로 보관합니다.\n계속할까요?", "백업 복원", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         if (!await FlushAllAsync()) throw new IOException("저장하지 못한 변경이 있어 복원을 중단했습니다.");
         await store.RestoreAsync(dialog.FileName);
 

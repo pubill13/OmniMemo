@@ -15,7 +15,7 @@ public sealed class NoteStoreTests : IDisposable
     [Fact]
     public async Task SavesAndReloadsUnicodeAndWindowState()
     {
-        var note = new Note { Body = "\n 한글 받침 테스트\n두 번째 줄 😀", Left = -500, IsPinned = true, Color = "#FFCCDD", FontSize = 24 };
+        var note = new Note { Body = "\n 한글 받침 테스트\n두 번째 줄 😀", Left = -500, IsPinned = true, IsDeleteLocked = true, Color = "#FFCCDD", FontSize = 24 };
         using (var store = new NoteStore(Database)) { await store.InitializeAsync(); await store.SaveAsync(note); }
         using var reopened = new NoteStore(Database);
         await reopened.InitializeAsync();
@@ -125,11 +125,11 @@ public sealed class NoteStoreTests : IDisposable
     {
         using var store = new NoteStore(Database);
         await store.InitializeAsync();
-        var original = new Note { Body = "백업 원본" };
+        var original = new Note { Body = "백업 원본", IsDeleteLocked = true };
         await store.SaveAsync(original);
         var backup = Path.Combine(directory, "copy.db");
         await store.BackupAsync(backup);
-        await store.SaveAsync(original with { Body = "새 내용" });
+        await store.SaveAsync(original with { Body = "새 내용", IsDeleteLocked = false });
         await store.SaveAsync(new Note());
         await store.RestoreAsync(backup);
         Assert.Equal(original, Assert.Single(await store.LoadAsync()));
@@ -202,6 +202,7 @@ public sealed class NoteStoreTests : IDisposable
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
     public async Task RestoreRejectsDuplicateLogicalNoteIdsBeforeReplacingData(int version)
     {
         using var store = new NoteStore(Database);
@@ -225,9 +226,14 @@ public sealed class NoteStoreTests : IDisposable
                 command.CommandText = "ALTER TABLE notes ADD COLUMN font_family TEXT NOT NULL DEFAULT 'Malgun Gothic'; ALTER TABLE notes ADD COLUMN is_collapsed INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=2";
                 command.ExecuteNonQuery();
             }
-            if (version == 3)
+            if (version >= 3)
             {
                 command.CommandText = "ALTER TABLE notes ADD COLUMN collapsed_left REAL; ALTER TABLE notes ADD COLUMN collapsed_top REAL; ALTER TABLE notes ADD COLUMN expanded_left REAL; ALTER TABLE notes ADD COLUMN expanded_top REAL; PRAGMA user_version=3";
+                command.ExecuteNonQuery();
+            }
+            if (version == 4)
+            {
+                command.CommandText = "ALTER TABLE notes ADD COLUMN is_delete_locked INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=4";
                 command.ExecuteNonQuery();
             }
         }
@@ -280,10 +286,47 @@ public sealed class NoteStoreTests : IDisposable
         using var store = new NoteStore(Database); await store.InitializeAsync();
         var note = Assert.Single(await store.LoadAsync());
         Assert.Equal(-500, note.CollapsedLeft); Assert.Equal(75, note.CollapsedTop); Assert.Null(note.ExpandedLeft);
-        Assert.Equal(3L, ReadScalar(Database, "PRAGMA user_version"));
+        Assert.Equal(4L, ReadScalar(Database, "PRAGMA user_version"));
         string safety = Assert.Single(Directory.GetFiles(Path.Combine(directory, "backups"), "before-migration-*.db"));
         Assert.Equal(2L, ReadScalar(safety, "PRAGMA user_version"));
         await store.RestoreAsync(safety);
+        Assert.Equal(note, Assert.Single(await store.LoadAsync()));
+    }
+
+    [Fact]
+    public async Task V3MigrationAndRestoreKeepBothPositionsAndDefaultToUnlocked()
+    {
+        var original = new Note { Body = "기존 메모", IsPinned = true, IsCollapsed = true,
+            CollapsedLeft = -20, CollapsedTop = 45, ExpandedLeft = 320, ExpandedTop = 180 };
+        using var store = new NoteStore(Database);
+        await store.InitializeAsync();
+        await store.SaveAsync(original);
+        using (var db = new SqliteConnection($"Data Source={Database};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "ALTER TABLE notes DROP COLUMN is_delete_locked; PRAGMA user_version=3";
+            cmd.ExecuteNonQuery();
+        }
+        await store.InitializeAsync();
+        Assert.Equal(4L, ReadScalar(Database, "PRAGMA user_version"));
+        Assert.Equal(original, Assert.Single(await store.LoadAsync()));
+        string safety = Assert.Single(Directory.GetFiles(Path.Combine(directory, "backups"), "before-migration-*.db"));
+        await store.SaveAsync(original with { IsDeleteLocked = true });
+        await store.RestoreAsync(safety);
+        Assert.Equal(original, Assert.Single(await store.LoadAsync()));
+        Assert.Equal(3L, ReadScalar(safety, "PRAGMA user_version"));
+    }
+
+    [Fact]
+    public async Task LockedNoteCannotBeStoredInTrash()
+    {
+        using var store = new NoteStore(Database);
+        await store.InitializeAsync();
+        var note = new Note { IsDeleteLocked = true };
+        await store.SaveAsync(note);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.SaveAsync(note with { DeletedAt = DateTimeOffset.UtcNow }));
+        await store.DeletePermanentlyAsync(note.Id);
         Assert.Equal(note, Assert.Single(await store.LoadAsync()));
     }
 

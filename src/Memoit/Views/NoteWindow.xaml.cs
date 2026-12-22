@@ -231,7 +231,10 @@ public partial class NoteWindow : Window
     }
     private void OnNew(object sender, RoutedEventArgs e) => NewNoteRequested?.Invoke();
     private void OnSearch(object sender, RoutedEventArgs e) => SearchRequested?.Invoke();
-    private void OnDelete(object sender, RoutedEventArgs e) => DeleteRequested?.Invoke();
+    private void OnDelete(object sender, RoutedEventArgs e)
+    {
+        if (vm.CanDelete) DeleteRequested?.Invoke();
+    }
     private void OnHide(object sender, RoutedEventArgs e) => Close();
     private void OnCollapse(object sender, RoutedEventArgs e) => ToggleCollapsed();
     private void OnLayoutOptions(object sender, RoutedEventArgs e) => LayoutOptionsRequested?.Invoke();

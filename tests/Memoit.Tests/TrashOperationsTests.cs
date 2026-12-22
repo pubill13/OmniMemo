@@ -10,6 +10,32 @@ namespace Memoit.Tests;
 public sealed class TrashOperationsTests
 {
     [Fact]
+    public Task DeleteLockBlocksSingleAndBulkDeletionUntilUnlocked() => Sta(async () =>
+    {
+        var original = new Note { Body = "중요", IsVisible = false, IsCollapsed = true };
+        var saved = new List<Note>();
+        using var locked = new NoteViewModel(original, note => { saved.Add(note); return Task.CompletedTask; });
+        using var other = new NoteViewModel(new Note(), _ => Task.CompletedTask);
+        locked.IsDeleteLocked = true;
+        Assert.Equal(original.UpdatedAt, locked.Snapshot.UpdatedAt);
+        Assert.Empty((await TrashOperations.DeleteAsync([locked])).Succeeded);
+        var result = await TrashOperations.DeleteAsync([other, locked]);
+        Assert.Equal(other.Snapshot.Id, Assert.Single(result.Succeeded).Before.Id);
+        Assert.Empty(result.Failed);
+        Assert.Empty(saved);
+        Assert.Equal(original with { IsDeleteLocked = true }, locked.Snapshot);
+
+        locked.Body = "계속 편집 가능";
+        Assert.True(await locked.FlushAsync());
+        Assert.True(Assert.Single(saved).IsDeleteLocked);
+        locked.IsDeleteLocked = false;
+        Assert.Single((await TrashOperations.DeleteAsync([locked])).Succeeded);
+        Assert.NotNull(saved.Last().DeletedAt);
+        Assert.False(saved.Last().IsDeleteLocked);
+        Assert.Equal("계속 편집 가능", saved.Last().Body);
+    });
+
+    [Fact]
     public Task PartialFailureKeepsSuccessfulDeletionAndRestoresFailedHiddenState() => Sta(async () =>
     {
         var hidden = new Note { IsVisible = false, IsCollapsed = true, Left = 240, Top = 80 };

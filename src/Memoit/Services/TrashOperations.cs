@@ -15,8 +15,7 @@ public static class TrashOperations
         foreach (var vm in models.ToArray())
         {
             var before = vm.Snapshot;
-            if (before.DeletedAt is not null) continue;
-            vm.SetDeleted(true);
+            if (!vm.SetDeleted(true)) continue;
             var deletion = vm.Snapshot.DeletedAt!.Value;
             if (await vm.FlushAsync()) succeeded.Add(new(before, deletion));
             else { vm.RestoreLifecycle(before, true); failed.Add(before.Id); }

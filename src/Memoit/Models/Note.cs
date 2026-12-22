@@ -22,6 +22,8 @@ public sealed record Note
     public double Height { get; init; } = 300;
     public bool IsVisible { get; init; } = true;
     public bool IsPinned { get; init; }
+    public bool IsDeleteLocked { get; init; }
+    public bool CanDelete => !IsDeleteLocked && DeletedAt is null;
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? DeletedAt { get; init; }

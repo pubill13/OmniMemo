@@ -36,7 +36,7 @@
         </Grid>
         <DockPanel Grid.Row="2">
             <Button x:Name="DeleteSelectedButton" Content="선택 삭제" Click="OnDeleteSelected" IsEnabled="False"
-                    DockPanel.Dock="Right" Foreground="#9A3535" ToolTip="선택한 메모를 휴지통으로 이동"/>
+                    DockPanel.Dock="Right" Foreground="#9A3535" ToolTip="선택한 메모 중 잠기지 않은 메모만 휴지통으로 이동" ToolTipService.ShowOnDisabled="True"/>
             <StackPanel Orientation="Horizontal">
                 <Button x:Name="ActiveButton" Content="전체 메모" Click="OnActive" FontWeight="SemiBold"
                         ToolTip="검색어와 선택을 유지하고 목록 새로 고침" Margin="0,0,8,0"/>
@@ -75,14 +75,16 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Grid Background="Transparent" MouseLeftButtonDown="OnRowPressed" PreviewMouseRightButtonDown="OnRowRightClick">
+                        <Grid Background="Transparent" MouseLeftButtonDown="OnRowPressed" PreviewMouseRightButtonDown="OnRowRightClick"
+                              Tag="{Binding IsEnabled, ElementName=DeleteSelectedButton}">
                             <Grid.ContextMenu>
                                 <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                     <MenuItem Header="열기" Click="OnOpenButton"/>
                                     <MenuItem Header="숨기기" Click="OnContextHide" IsEnabled="{Binding CanHide}"/>
-                                    <MenuItem Header="이 메모를 휴지통으로 이동" Click="OnContextDelete"/>
+                                    <MenuItem Header="이 메모를 휴지통으로 이동" Click="OnContextDelete" IsEnabled="{Binding CanDelete}"/>
                                     <Separator/>
-                                    <MenuItem Header="선택한 메모를 휴지통으로 이동" Click="OnDeleteSelected"/>
+                                    <MenuItem Header="선택한 메모를 휴지통으로 이동" Click="OnDeleteSelected"
+                                              IsEnabled="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                                 </ContextMenu>
                             </Grid.ContextMenu>
                             <Grid.ColumnDefinitions>
@@ -96,8 +98,19 @@
                                       Padding="4" Margin="11,14,5,0" VerticalAlignment="Top" VerticalContentAlignment="Center"
                                       AutomationProperties.Name="메모 선택" AutomationProperties.HelpText="{Binding Title}"/>
                             <StackPanel Grid.Column="2" Margin="0,10,10,11">
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" Foreground="#253247"
-                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                <DockPanel>
+                                    <Path Data="M 3,6 V 4 A 3,3 0 0 1 9,4 V 6 V 4 A 3,3 0 0 0 3,4 Z M 1,6 H 11 V 13 H 1 Z" Stroke="#176B61" StrokeThickness="1.3"
+                                          Fill="#176B61" Width="12" Height="14" VerticalAlignment="Center" Margin="0,0,6,0"
+                                          ToolTip="삭제 잠김 · 메모를 열어 자물쇠로 해제하세요" AutomationProperties.Name="삭제 잠김">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Style.Triggers><DataTrigger Binding="{Binding CanDelete}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" Foreground="#253247"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                </DockPanel>
                                 <TextBlock TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="40"
                                            LineHeight="20" LineStackingStrategy="BlockLineHeight" Margin="0,4,0,0"
                                            Foreground="#435267" Visibility="{Binding PreviewVisibility}"><Run Text="{Binding Before, Mode=OneWay}"/><Run Text="{Binding Match, Mode=OneWay}" FontWeight="Bold" Foreground="#105F56" Background="#CDEFE5"/><Run Text="{Binding After, Mode=OneWay}"/></TextBlock>

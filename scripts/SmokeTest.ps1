@@ -109,6 +109,12 @@ try {
     Start-Sleep -Seconds 3
     Assert-Smoke ($value.Current.Value.Replace("`r`n", "`n") -eq $testText.Replace("`r`n", "`n")) 'Korean text entered'
     Save-WindowImage $note.Window 'expanded.png'
+    $lockButton = Find-Name $note.Window '삭제 잠금'
+    $lockToggle = $lockButton.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    Assert-Smoke ($lockToggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) 'New notes start unlocked'
+    $lockToggle.Toggle()
+    $null = Wait-For { -not (Find-Name $note.Window '메모 삭제').Current.IsEnabled } 'delete disabled after locking'
+    Save-WindowImage $note.Window 'locked.png'
     $collapse = Find-Name $note.Window '작은 타일로 접기'
     Assert-Smoke ($null -ne $collapse) 'Collapse button accessible'
     $collapse.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -143,6 +149,11 @@ try {
     $handle = [IntPtr]$note.Window.Current.NativeWindowHandle
     $cross = Find-Name $note.Window '메모 삭제'
     Assert-Smoke ($null -ne $cross) 'Note cross exposes the delete command'
+    $lockButton = Find-Name $note.Window '삭제 잠금'
+    $lockToggle = $lockButton.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    Assert-Smoke ($lockToggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On -and -not $cross.Current.IsEnabled) 'Deletion lock survives restart'
+    $lockToggle.Toggle()
+    $null = Wait-For { $cross.Current.IsEnabled } 'delete enabled after unlocking'
     $cross.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $dialog = Wait-For {
         $popup = [OmniSmokeNative]::GetWindow($handle, 6) # GW_ENABLEDPOPUP

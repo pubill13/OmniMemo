@@ -253,6 +253,7 @@ public sealed class LayoutOptionsWindow : Window
         content.Children.Add(Section("목록·휴지통"));
         Row("목록·검색", "검색창에서 Enter로 첫 결과를 열거나 ↓로 목록에 이동하세요. Esc로 검색어를 지웁니다. 메모를 열면 해당 페이지로 이동하고 검색한 위치에 커서를 놓습니다. 체크박스와 우클릭으로 여러 메모를 관리할 수 있습니다.");
         Row("삭제", "메모의 ×, ⋯ 메뉴의 ‘휴지통으로 이동’, 목록의 ‘선택 삭제’를 누르면 삭제 여부를 묻습니다. ‘예’를 누르면 휴지통으로 옮깁니다.");
+        Row("삭제 잠금", "메모 상단의 자물쇠를 누르면 개별 삭제가 막히고 목록에서 전체를 선택해 삭제해도 남습니다. 편집과 숨기기는 가능하며, 다시 누르면 잠금이 풀립니다.");
         Row("복원", "휴지통에서 선택한 메모를 복원할 수 있습니다.");
         Row("영구 삭제 주의", "휴지통 비우기는 검색 결과와 관계없이 휴지통 전체를 영구 삭제합니다.");
 
@@ -284,6 +285,7 @@ public sealed class LayoutOptionsWindow : Window
         content.Children.Add(Section("현재 버전"));
         content.Children.Add(new TextBlock { Text = version, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12) });
         content.Children.Add(Section("최근 변경"));
+        content.Children.Add(HelpText("1.16.0\n메모 상단의 자물쇠를 누르면 삭제가 잠깁니다. 목록에서 전체를 선택해 삭제해도 잠긴 메모는 남습니다. 다시 누르면 잠금이 풀립니다."));
         content.Children.Add(HelpText("1.15.0\n메모의 ×를 누르면 삭제 여부를 묻습니다. ‘예’를 누르면 별도 알림 없이 휴지통으로 옮깁니다. 창만 숨기려면 ⋯ 메뉴의 ‘메모 숨기기’를 선택하세요."));
         content.Children.Add(HelpText("1.14.0\n목록에서 검색어가 나온 부분을 미리 보고 Enter로 첫 결과를 엽니다. Esc로 검색어를 지울 수 있습니다. 긴 경로의 백업과 중복 메모가 있는 백업의 복원 처리를 개선했습니다."));
         content.Children.Add(HelpText("1.13.8\n메모 중간에서 한글을 입력하면 조합 중인 글자가 본문에 밑줄로 표시되어 뒤 글자가 가려지지 않습니다."));

@@ -113,6 +113,19 @@ public sealed class NoteViewModel : INotifyPropertyChanged, IDisposable
         }
     }
     public bool IsPinned { get => note.IsPinned; set { if (value != note.IsPinned) { note = note with { IsPinned = value }; Changed(); Notify(); } } }
+    public bool IsDeleteLocked
+    {
+        get => note.IsDeleteLocked;
+        set
+        {
+            if (value == note.IsDeleteLocked || note.DeletedAt is not null) return;
+            note = note with { IsDeleteLocked = value };
+            Changed(false);
+            Notify();
+            Notify(nameof(CanDelete));
+        }
+    }
+    public bool CanDelete => note.CanDelete;
     public string SaveStatus { get => status; private set { if (status == value) return; status = value; Notify(); } }
     public string SaveState { get => saveState; private set { if (saveState == value) return; saveState = value; Notify(); } }
     public bool IsDirty => revision != savedRevision;
@@ -143,16 +156,20 @@ public sealed class NoteViewModel : INotifyPropertyChanged, IDisposable
         note = note with { IsVisible = visible }; Changed(false);
     }
 
-    public void SetDeleted(bool deleted)
+    public bool SetDeleted(bool deleted)
     {
+        if (deleted && !CanDelete) return false;
         note = note with { DeletedAt = deleted ? DateTimeOffset.UtcNow : null, IsVisible = !deleted };
         Changed();
+        Notify(nameof(CanDelete));
+        return true;
     }
 
     public void SetCollapsed(bool collapsed) => IsCollapsed = collapsed;
 
     public void RestoreLifecycle(Note state, bool preserveFailure = false)
     {
+        if (IsDeleteLocked && state.DeletedAt is not null) return;
         string failure = SaveStatus;
         bool collapseChanged = note.IsCollapsed != state.IsCollapsed;
         note = note with { DeletedAt = state.DeletedAt, IsVisible = state.IsVisible,
@@ -161,6 +178,7 @@ public sealed class NoteViewModel : INotifyPropertyChanged, IDisposable
             CollapsedTop = state.CollapsedTop, ExpandedLeft = state.ExpandedLeft, ExpandedTop = state.ExpandedTop };
         Changed(false);
         if (collapseChanged) Notify(nameof(IsCollapsed));
+        Notify(nameof(CanDelete));
         if (preserveFailure)
         {
             failed = true; timer.Stop(); SaveState = "Failed"; SaveStatus = failure;

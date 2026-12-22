@@ -125,6 +125,24 @@ internal sealed class VerificationApp : App
             Require(selected.All(id => !WindowsById[id].IsVisible) && rows.Items.Count == Notes.Count - selected.Count,
                 "Bulk deletion did not refresh notes and list.");
             checks.Add("List selection survives cancellation. One confirmation moves exactly the selected notes without an undo notice.");
+
+            rows.SelectAll();
+            var protectedId = list.SelectedIds.First();
+            var protectedNote = Notes[protectedId];
+            protectedNote.IsDeleteLocked = true;
+            Require(await protectedNote.FlushAsync(), "Could not save the deletion lock.");
+            await Settle();
+            Require(list.SelectedIds.Count == rows.Items.Count && rows.Items.Count > 1, "Lock changed the selection.");
+            await RespondToDelete(list, DeleteSelection, confirm: true);
+            var remaining = (await store.LoadAsync()).Single(n => n.DeletedAt is null);
+            Require(remaining.Id == protectedId && remaining.IsDeleteLocked && WindowsById[protectedId].IsVisible,
+                "Select-all deletion did not preserve the locked note.");
+            Require(rows.Items.Count == 1 && !deleteSelection.IsEnabled, "Locked selection should disable deletion.");
+            protectedNote.IsDeleteLocked = false;
+            Require(deleteSelection.IsEnabled, "Unlock did not re-enable deletion.");
+            await RespondToDelete(list, DeleteSelection, confirm: true);
+            Require((await store.LoadAsync()).All(n => n.DeletedAt is not null), "Unlocked note did not move to trash.");
+            checks.Add("Select-all keeps the locked note visible and saved. Unlocking enables deletion immediately.");
         }
         catch (Exception ex) { error = ex.ToString(); }
         finally

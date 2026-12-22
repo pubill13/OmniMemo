@@ -25,6 +25,33 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="DeleteLockButton" TargetType="ToggleButton">
+   <Setter Property="ToolTip" Value="삭제 잠금 · 클릭하면 이 메모를 삭제할 수 없게 됩니다"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="#595F5E"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+    <Border x:Name="Surface" Background="Transparent" BorderThickness="1" CornerRadius="3">
+     <Grid Width="14" Height="16">
+      <Path x:Name="Shackle" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" Data="M 4,7 V 5 A 3,3 0 0 1 10,5"/>
+      <Rectangle x:Name="LockBody" Margin="2,7,2,1" RadiusX="1.5" RadiusY="1.5" StrokeThickness="1.3" Stroke="{TemplateBinding Foreground}"/>
+     </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#14000000"/></Trigger>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter Property="ToolTip" Value="삭제 잠김 · 클릭하여 잠금 해제"/>
+      <Setter Property="Foreground" Value="#176B61"/>
+      <Setter TargetName="Shackle" Property="Data" Value="M 4,7 V 5 A 3,3 0 0 1 10,5 V 7"/>
+      <Setter TargetName="LockBody" Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+     </Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"/></Trigger>
+     <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True">
+      <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/>
+      <Setter TargetName="Surface" Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"/>
+     </DataTrigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="StateDot" TargetType="Ellipse"><Setter Property="Width" Value="5"/><Setter Property="Height" Value="5"/><Setter Property="Fill" Value="#579365"/><Setter Property="ToolTip" Value="{Binding SaveStatus}"/><Style.Triggers><DataTrigger Binding="{Binding SaveState}" Value="Saving"><Setter Property="Fill" Value="#B58220"/></DataTrigger><DataTrigger Binding="{Binding SaveState}" Value="Failed"><Setter Property="Fill" Value="#C13D3D"/></DataTrigger></Style.Triggers></Style>
  </Window.Resources>
  <Border BorderThickness="1" BorderBrush="#20000000">
@@ -32,22 +59,39 @@
   <Grid x:Name="Root">
    <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="*"/></Grid.RowDefinitions>
    <Grid Background="#0C000000" MouseLeftButtonDown="OnDragDown" MouseLeftButtonUp="OnDragUp" MouseMove="OnDragMove" LostMouseCapture="OnDragLostCapture">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <Button Content="＋" ToolTip="새 메모 (Ctrl+N)" AutomationProperties.Name="새 메모" Click="OnNew" FontSize="13"/>
     <Button Grid.Column="1" Content="↙" ToolTip="작은 타일로 접기" AutomationProperties.Name="작은 타일로 접기" Click="OnCollapse"/>
-    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="OmniMemo" FontSize="10" IsHitTestVisible="False"/><Ellipse Style="{StaticResource StateDot}" Margin="6,0,0,0"/></StackPanel>
+    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="OmniMemo" FontSize="10" IsHitTestVisible="False"/><Ellipse Style="{StaticResource StateDot}" Margin="5,0,0,0"/></StackPanel>
     <ToggleButton x:Name="PinToggle" shell:WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="3" IsChecked="{Binding IsPinned, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="23" Style="{StaticResource PinButton}" AutomationProperties.Name="항상 위에 표시"/>
-    <Button Grid.Column="4" Content="⋯" ToolTip="색상, 글꼴, 글자 크기 및 삭제" AutomationProperties.Name="메모 설정" Click="OnMenu">
+    <ToggleButton Grid.Column="4" x:Name="DeleteLockToggle" Width="23" shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                  Style="{StaticResource DeleteLockButton}" IsChecked="{Binding IsDeleteLocked, Mode=TwoWay}" AutomationProperties.Name="삭제 잠금"/>
+    <Button Grid.Column="5" Content="⋯" ToolTip="색상, 글꼴, 글자 크기 및 삭제" AutomationProperties.Name="메모 설정" Click="OnMenu">
      <Button.ContextMenu><ContextMenu>
       <MenuItem Header="메모 색상">
        <MenuItem Header="노랑" Tag="#FFF2B3" Click="OnColor"/><MenuItem Header="분홍" Tag="#FFDDE7" Click="OnColor"/><MenuItem Header="초록" Tag="#DEF0D8" Click="OnColor"/><MenuItem Header="파랑" Tag="#DCEBFA" Click="OnColor"/><MenuItem Header="보라" Tag="#EAE0F7" Click="OnColor"/><MenuItem Header="흰색" Tag="#FAFAF5" Click="OnColor"/>
       </MenuItem>
       <MenuItem x:Name="FontFamilyMenu" Header="글꼴" SubmenuOpened="OnFontFamilyMenuOpened"/><MenuItem x:Name="FontSizeMenu" Header="글자 크기" SubmenuOpened="OnFontMenuOpened"/>
       <MenuItem Header="메모 목록 / 검색" InputGestureText="Ctrl+F" Click="OnSearch"/><MenuItem Header="설정…" Click="OnLayoutOptions"/><Separator/>
-      <MenuItem Header="메모 숨기기" Click="OnHide"/><MenuItem Header="휴지통으로 이동" Click="OnDelete"/>
+      <MenuItem Header="메모 숨기기" Click="OnHide"/><MenuItem Header="휴지통으로 이동" Click="OnDelete" IsEnabled="{Binding CanDelete}"/>
      </ContextMenu></Button.ContextMenu>
     </Button>
-    <Button Grid.Column="5" Content="×" ToolTip="메모 삭제 (휴지통으로 이동)" AutomationProperties.Name="메모 삭제" Click="OnDelete"/>
+    <Button Grid.Column="6" Content="×" IsEnabled="{Binding CanDelete}" AutomationProperties.Name="메모 삭제" Click="OnDelete" ToolTipService.ShowOnDisabled="True">
+     <Button.Style>
+      <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+       <Setter Property="ToolTip" Value="메모 삭제 (휴지통으로 이동)"/>
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding IsDeleteLocked}" Value="True">
+         <Setter Property="ToolTip" Value="삭제하려면 자물쇠를 눌러 잠금을 해제하세요"/>
+         <Setter Property="Opacity" Value="0.45"/>
+         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+          <Border Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+         </ControlTemplate></Setter.Value></Setter>
+        </DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </Button.Style>
+    </Button>
    </Grid>
    <editor:TextEditor x:Name="Editor" x:FieldModifier="public" Grid.Row="1" FontFamily="{Binding ResolvedFontFamily}" FontSize="{Binding FontSize}" WordWrap="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent" Padding="8,7" AutomationProperties.Name="메모 내용">
     <editor:TextEditor.Resources>
@@ -88,12 +132,13 @@
    <Button.ContextMenu><ContextMenu>
     <MenuItem Header="펼치기" Click="OnCollapse"/><MenuItem Header="설정…" Click="OnLayoutOptions"/>
     <MenuItem Header="항상 위에 표시" IsCheckable="True" IsChecked="{Binding IsPinned}"/>
+    <MenuItem Header="삭제 잠금" IsCheckable="True" IsChecked="{Binding IsDeleteLocked, Mode=TwoWay}"/>
     <MenuItem Header="메모 정돈" AutomationProperties.Name="메모 정돈">
      <MenuItem Header="생성순으로 정돈" Click="OnArrangeByCreated"/>
      <MenuItem Header="색상별로 정돈" Click="OnArrangeByColor"/>
      <Separator/>
     </MenuItem>
-    <MenuItem Header="메모 숨기기" Click="OnHide"/><Separator/><MenuItem Header="휴지통으로 이동" Click="OnDelete"/>
+    <MenuItem Header="메모 숨기기" Click="OnHide"/><Separator/><MenuItem Header="휴지통으로 이동" Click="OnDelete" IsEnabled="{Binding CanDelete}"/>
    </ContextMenu></Button.ContextMenu>
    <Grid>
    <TextBlock x:Name="TileTitle" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>

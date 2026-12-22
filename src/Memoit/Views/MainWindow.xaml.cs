@@ -76,10 +76,12 @@ public partial class MainWindow : Window
     private void UpdateSelection()
     {
         int count = NoteList.SelectedItems.Count;
-        DeleteSelectedButton.IsEnabled = count > 0;
+        int locked = NoteList.SelectedItems.Cast<NoteRow>().Count(row => !row.CanDelete);
+        DeleteSelectedButton.IsEnabled = count > locked;
         string status = string.IsNullOrWhiteSpace(SearchText)
             ? $"전체 메모 {_notes.Count}개" : $"검색 결과 {NoteList.Items.Count}개 / 전체 {_notes.Count}개";
         if (count > 0) status += $" · {count}개 선택";
+        if (locked > 0) status += $" · 잠금 {locked}개 제외";
         if (SectionLabel.Text == status) return;
         SectionLabel.Text = status;
         if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
@@ -96,7 +98,10 @@ public partial class MainWindow : Window
     private void OnTrash(object sender, RoutedEventArgs e) => TrashRequested?.Invoke();
     private void OnNew(object sender, RoutedEventArgs e) => NewNoteRequested?.Invoke();
     private void OnSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
-    private void OnDeleteSelected(object sender, RoutedEventArgs e) => DeleteSelectedRequested?.Invoke(SelectedIds);
+    private void OnDeleteSelected(object sender, RoutedEventArgs e)
+    {
+        if (DeleteSelectedButton.IsEnabled) DeleteSelectedRequested?.Invoke(SelectedIds);
+    }
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!refreshingSelection) UpdateSelection();
@@ -117,7 +122,10 @@ public partial class MainWindow : Window
     private static Guid RowId(object sender) => ((NoteRow)((FrameworkElement)sender).DataContext).Id;
     private void OnOpenButton(object sender, RoutedEventArgs e) => OpenNoteRequested?.Invoke(RowId(sender));
     private void OnContextHide(object sender, RoutedEventArgs e) => HideRequested?.Invoke(RowId(sender));
-    private void OnContextDelete(object sender, RoutedEventArgs e) => DeleteRequested?.Invoke(RowId(sender));
+    private void OnContextDelete(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: NoteRow { CanDelete: true } row }) DeleteRequested?.Invoke(row.Id);
+    }
     private void OnListKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || e.OriginalSource is not ListBoxItem { DataContext: NoteRow row }) return;
@@ -145,6 +153,7 @@ public partial class MainWindow : Window
         public string Title => note.Title;
         public string Color => note.Color;
         public bool CanHide => note.IsVisible;
+        public bool CanDelete => note.CanDelete;
         public string Details => note.UpdatedAt.ToLocalTime().ToString("yyyy.MM.dd HH:mm")
             + (note.IsVisible ? "" : " · 숨김") + (note.IsCollapsed ? " · 접힘" : "") + (note.IsPinned ? " · 항상 위" : "");
 

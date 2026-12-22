@@ -10,14 +10,16 @@ namespace Memoit.Services;
 public sealed class NoteStore(string databasePath) : IDisposable
 {
     private const int ApplicationId = 0x4D454D49;
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private readonly string path = Path.GetFullPath(databasePath);
     private readonly SemaphoreSlim gate = new(1, 1);
     private bool disposed;
     internal Action<string, double, double>? MeasureOperation { get; set; }
     internal ResponsivenessLog? Responsiveness { get; init; }
-    private const string LegacyColumns = "id, body, color, font_size, font_family, is_collapsed, left_pos, top_pos, width, height, is_visible, is_pinned, created_at, updated_at, deleted_at";
-    private const string Columns = LegacyColumns + ", collapsed_left, collapsed_top, expanded_left, expanded_top";
+    private const string V2Columns = "id, body, color, font_size, font_family, is_collapsed, left_pos, top_pos, width, height, is_visible, is_pinned, created_at, updated_at, deleted_at";
+    private const string V3Columns = V2Columns + ", collapsed_left, collapsed_top, expanded_left, expanded_top";
+    private const string Columns = V3Columns + ", is_delete_locked";
+    private const string DeleteLockColumn = "is_delete_locked INTEGER NOT NULL DEFAULT 0";
 
     public Task InitializeAsync() => Run(() =>
     {
@@ -28,16 +30,14 @@ public sealed class NoteStore(string databasePath) : IDisposable
             && Scalar(db, "PRAGMA application_id") == 0)
         {
             using var tx = db.BeginTransaction();
-            Execute(db, "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, color TEXT NOT NULL, font_size REAL NOT NULL, font_family TEXT NOT NULL DEFAULT 'Malgun Gothic', is_collapsed INTEGER NOT NULL DEFAULT 0, left_pos REAL NOT NULL, top_pos REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL, is_visible INTEGER NOT NULL, is_pinned INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, collapsed_left REAL, collapsed_top REAL, expanded_left REAL, expanded_top REAL)", tx);
+            Execute(db, $"CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, color TEXT NOT NULL, font_size REAL NOT NULL, font_family TEXT NOT NULL DEFAULT 'Malgun Gothic', is_collapsed INTEGER NOT NULL DEFAULT 0, left_pos REAL NOT NULL, top_pos REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL, is_visible INTEGER NOT NULL, is_pinned INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, collapsed_left REAL, collapsed_top REAL, expanded_left REAL, expanded_top REAL, {DeleteLockColumn})", tx);
             Execute(db, $"PRAGMA application_id={ApplicationId}; PRAGMA user_version={SchemaVersion}", tx);
             tx.Commit();
         }
         if (version > SchemaVersion) throw new InvalidDataException("지원하지 않는 데이터베이스 버전입니다. 파일을 변경하지 않았습니다.");
-        if (version is 1 or 2)
+        if (version is 1 or 2 or 3)
         {
-            ValidateApplicationId(db);
-            ValidateQuickCheck(db);
-            _ = version == 1 ? ReadNotesV1(db) : ReadNotes(db, true); // validate before mutation
+            ReadValidatedDatabase(db, allowLegacy: true);
             BackupRaw(db, Path.Combine(Path.GetDirectoryName(path)!, "backups", $"before-migration-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db"));
             using var tx = db.BeginTransaction();
             if (version == 1)
@@ -45,8 +45,12 @@ public sealed class NoteStore(string databasePath) : IDisposable
                 Execute(db, "ALTER TABLE notes ADD COLUMN font_family TEXT NOT NULL DEFAULT 'Malgun Gothic'", tx);
                 Execute(db, "ALTER TABLE notes ADD COLUMN is_collapsed INTEGER NOT NULL DEFAULT 0", tx);
             }
-            Execute(db, "ALTER TABLE notes ADD COLUMN collapsed_left REAL; ALTER TABLE notes ADD COLUMN collapsed_top REAL; ALTER TABLE notes ADD COLUMN expanded_left REAL; ALTER TABLE notes ADD COLUMN expanded_top REAL", tx);
-            Execute(db, "UPDATE notes SET collapsed_left=CASE WHEN is_collapsed=1 THEN left_pos END, collapsed_top=CASE WHEN is_collapsed=1 THEN top_pos END, expanded_left=CASE WHEN is_collapsed=0 THEN left_pos END, expanded_top=CASE WHEN is_collapsed=0 THEN top_pos END", tx);
+            if (version < 3)
+            {
+                Execute(db, "ALTER TABLE notes ADD COLUMN collapsed_left REAL; ALTER TABLE notes ADD COLUMN collapsed_top REAL; ALTER TABLE notes ADD COLUMN expanded_left REAL; ALTER TABLE notes ADD COLUMN expanded_top REAL", tx);
+                Execute(db, "UPDATE notes SET collapsed_left=CASE WHEN is_collapsed=1 THEN left_pos END, collapsed_top=CASE WHEN is_collapsed=1 THEN top_pos END, expanded_left=CASE WHEN is_collapsed=0 THEN left_pos END, expanded_top=CASE WHEN is_collapsed=0 THEN top_pos END", tx);
+            }
+            Execute(db, $"ALTER TABLE notes ADD COLUMN {DeleteLockColumn}", tx);
             Execute(db, $"PRAGMA user_version={SchemaVersion}", tx);
             tx.Commit();
         }
@@ -80,7 +84,7 @@ public sealed class NoteStore(string databasePath) : IDisposable
         using var db = Open(path);
         ValidateHeader(db);
         using var command = db.CreateCommand();
-        command.CommandText = "DELETE FROM notes WHERE id=$id AND deleted_at IS NOT NULL";
+        command.CommandText = "DELETE FROM notes WHERE id=$id AND deleted_at IS NOT NULL AND is_delete_locked=0";
         command.Parameters.AddWithValue("$id", id.ToString());
         command.ExecuteNonQuery();
     });
@@ -104,12 +108,7 @@ public sealed class NoteStore(string databasePath) : IDisposable
         if (SamePath(source, path)) throw new InvalidOperationException("현재 데이터 파일을 복원 원본으로 사용할 수 없습니다.");
         List<Note> notes;
         using (var incoming = Open(source, SqliteOpenMode.ReadOnly))
-        {
-            long version = Scalar(incoming, "PRAGMA user_version");
-            if (version == 1) { ValidateApplicationId(incoming); ValidateQuickCheck(incoming); notes = ReadNotesV1(incoming); }
-            else if (version == 2) { ValidateApplicationId(incoming); ValidateQuickCheck(incoming); notes = ReadNotes(incoming, true); }
-            else notes = ReadValidatedDatabase(incoming);
-        }
+            notes = ReadValidatedDatabase(incoming, allowLegacy: true);
         BackupCore(Path.Combine(Path.GetDirectoryName(path)!, "backups", $"before-restore-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db"));
         using var db = Open(path);
         ValidateHeader(db);
@@ -148,9 +147,7 @@ public sealed class NoteStore(string databasePath) : IDisposable
             using (var backup = Open(temporary, SqliteOpenMode.ReadWriteCreate))
             {
                 original.BackupDatabase(backup);
-                ValidateApplicationId(backup);
-                ValidateQuickCheck(backup);
-                _ = Scalar(backup, "PRAGMA user_version") == 1 ? ReadNotesV1(backup) : ReadNotes(backup, true);
+                ReadValidatedDatabase(backup, allowLegacy: true);
             }
             File.Move(temporary, destination, true);
         }
@@ -170,19 +167,22 @@ public sealed class NoteStore(string databasePath) : IDisposable
         catch { db.Dispose(); throw; }
     }
 
-    private static void ValidateHeader(SqliteConnection db)
+    private static long ValidateHeader(SqliteConnection db, bool allowLegacy = false)
     {
-        if (Scalar(db, "PRAGMA user_version") != SchemaVersion) throw new InvalidDataException("지원하지 않는 데이터베이스 버전입니다. 파일을 변경하지 않았습니다.");
+        long version = Scalar(db, "PRAGMA user_version");
+        if (version != SchemaVersion && !(allowLegacy && version is 1 or 2 or 3))
+            throw new InvalidDataException("지원하지 않는 데이터베이스 버전입니다. 파일을 변경하지 않았습니다.");
         ValidateApplicationId(db);
+        return version;
     }
     private static void ValidateApplicationId(SqliteConnection db) { if (Scalar(db, "PRAGMA application_id") != ApplicationId) throw new InvalidDataException("OmniMemo 데이터베이스가 아닙니다."); }
     private static void ValidateQuickCheck(SqliteConnection db) { using var c = db.CreateCommand(); c.CommandText = "PRAGMA quick_check"; if (!string.Equals(c.ExecuteScalar()?.ToString(), "ok", StringComparison.Ordinal)) throw new InvalidDataException("데이터베이스가 손상되었습니다."); }
 
-    private static List<Note> ReadValidatedDatabase(SqliteConnection db)
+    private static List<Note> ReadValidatedDatabase(SqliteConnection db, bool allowLegacy = false)
     {
-        ValidateHeader(db);
+        long version = ValidateHeader(db, allowLegacy);
         ValidateQuickCheck(db);
-        return ReadNotes(db);
+        return version == 1 ? ReadNotesV1(db) : ReadNotes(db, version);
     }
 
     private static List<Note> ReadNotesV1(SqliteConnection db)
@@ -199,23 +199,26 @@ public sealed class NoteStore(string databasePath) : IDisposable
         return ValidateAndSortNotes(notes);
     }
 
-    private static List<Note> ReadNotes(SqliteConnection db, bool legacy = false)
+    private static List<Note> ReadNotes(SqliteConnection db, long version)
     {
         using var command = db.CreateCommand();
-        command.CommandText = $"SELECT {(legacy ? LegacyColumns : Columns)} FROM notes ORDER BY updated_at DESC";
+        var columns = version switch { 2 => V2Columns, 3 => V3Columns, _ => Columns };
+        command.CommandText = $"SELECT {columns} FROM notes ORDER BY updated_at DESC";
         using var reader = command.ExecuteReader();
         var notes = new List<Note>();
         while (reader.Read())
         {
             if (reader.GetInt32(5) is not (0 or 1) || reader.GetInt32(10) is not (0 or 1) || reader.GetInt32(11) is not (0 or 1)) throw new InvalidDataException("메모 표시 상태가 올바르지 않습니다.");
+            if (version >= 4 && reader.GetValue(19) is not (0L or 1L)) throw new InvalidDataException("메모 삭제 잠금 상태가 올바르지 않습니다.");
             var note = new Note
             {
+                IsDeleteLocked = version >= 4 && reader.GetBoolean(19),
                 Id = Guid.Parse(reader.GetString(0)), Body = reader.GetString(1), Color = reader.GetString(2), FontSize = reader.GetDouble(3), FontFamily = reader.GetString(4), IsCollapsed = reader.GetBoolean(5),
                 Left = reader.GetDouble(6), Top = reader.GetDouble(7), Width = reader.GetDouble(8), Height = reader.GetDouble(9),
                 IsVisible = reader.GetBoolean(10), IsPinned = reader.GetBoolean(11), CreatedAt = ParseTime(reader.GetString(12)),
                 UpdatedAt = ParseTime(reader.GetString(13)), DeletedAt = reader.IsDBNull(14) ? null : ParseTime(reader.GetString(14))
             };
-            note = legacy
+            note = version == 2
                 ? note.IsCollapsed ? note with { CollapsedLeft = note.Left, CollapsedTop = note.Top } : note with { ExpandedLeft = note.Left, ExpandedTop = note.Top }
                 : note with { CollapsedLeft = reader.IsDBNull(15) ? null : reader.GetDouble(15), CollapsedTop = reader.IsDBNull(16) ? null : reader.GetDouble(16), ExpandedLeft = reader.IsDBNull(17) ? null : reader.GetDouble(17), ExpandedTop = reader.IsDBNull(18) ? null : reader.GetDouble(18) };
             ValidateNote(note);
@@ -237,6 +240,8 @@ public sealed class NoteStore(string databasePath) : IDisposable
     private static DateTimeOffset ParseTime(string value) => DateTimeOffset.ParseExact(value, "O", CultureInfo.InvariantCulture);
     private static void ValidateNote(Note note)
     {
+        if (note.IsDeleteLocked && note.DeletedAt is not null)
+            throw new InvalidDataException("잠긴 메모는 휴지통으로 이동할 수 없습니다.");
         if (note.Id == Guid.Empty || note.Body is null || note.Color is null || !Regex.IsMatch(note.Color, "^#[0-9a-fA-F]{6}$")
             || !double.IsFinite(note.Left) || !double.IsFinite(note.Top) || !double.IsFinite(note.Width) || !double.IsFinite(note.Height)
             || !double.IsFinite(note.FontSize) || note.Width < 36 || note.Height < 36 || note.FontSize < Note.MinFontSize || note.FontSize > Note.MaxFontSize
@@ -251,7 +256,8 @@ public sealed class NoteStore(string databasePath) : IDisposable
     {
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = $"INSERT OR REPLACE INTO notes ({Columns}) VALUES ($id,$body,$color,$font,$family,$collapsed,$left,$top,$width,$height,$visible,$pinned,$created,$updated,$deleted,$cl,$ct,$el,$et)";
+        cmd.CommandText = $"INSERT OR REPLACE INTO notes ({Columns}) VALUES ($id,$body,$color,$font,$family,$collapsed,$left,$top,$width,$height,$visible,$pinned,$created,$updated,$deleted,$cl,$ct,$el,$et,$locked)";
+        cmd.Parameters.AddWithValue("$locked", note.IsDeleteLocked);
         object[] values = [note.Id.ToString(), note.Body, note.Color, note.FontSize, note.FontFamily, note.IsCollapsed, note.Left, note.Top, note.Width, note.Height, note.IsVisible, note.IsPinned, note.CreatedAt.ToString("O"), note.UpdatedAt.ToString("O"), (object?)note.DeletedAt?.ToString("O") ?? DBNull.Value, (object?)note.CollapsedLeft ?? DBNull.Value, (object?)note.CollapsedTop ?? DBNull.Value, (object?)note.ExpandedLeft ?? DBNull.Value, (object?)note.ExpandedTop ?? DBNull.Value];
         string[] names = ["id", "body", "color", "font", "family", "collapsed", "left", "top", "width", "height", "visible", "pinned", "created", "updated", "deleted", "cl", "ct", "el", "et"];
         for (int i = 0; i < values.Length; i++) cmd.Parameters.AddWithValue("$" + names[i], values[i]);

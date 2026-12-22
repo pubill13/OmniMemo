@@ -112,6 +112,85 @@ public sealed class NoteUiRegressionTests
     });
 
     [Fact]
+    public void DeleteLockDisablesCrossAndBothMenusAtMinimumWidth() => Sta(() =>
+    {
+        using var vm = new NoteViewModel(new Note { Width = 200, Body = "중요한 메모" }, _ => Task.CompletedTask);
+        var window = new NoteWindow(vm) { AllowClose = true };
+        int requests = 0;
+        window.DeleteRequested += () => requests++;
+        try
+        {
+            window.Show(); Pump();
+            var toggle = (ToggleButton)window.FindName("DeleteLockToggle");
+            var provider = (System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.ToggleButtonAutomationPeer(toggle);
+            var cross = Descendants<Button>(window).Single(b => Equals(b.Content, "×"));
+            var more = Descendants<Button>(window).Single(b => Equals(b.Content, "⋯"));
+            Assert.False(toggle.IsChecked);
+            Assert.True(cross.IsEnabled);
+            Render(window, "unlocked.png");
+            provider.Toggle(); Pump();
+            Assert.True(vm.IsDeleteLocked);
+            Assert.False(cross.IsEnabled);
+            Assert.Contains("잠금 해제", toggle.ToolTip.ToString());
+            cross.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(window.Editor.IsReadOnly);
+            Render(window, "locked.png");
+            foreach (var button in new[] { more, (Button)window.FindName("CollapsedTile") })
+            {
+                if (button != more) window.ToggleCollapsed(false);
+                var menu = button.ContextMenu!;
+                menu.PlacementTarget = button;
+                menu.IsOpen = true; Pump();
+                var delete = menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "휴지통으로 이동"));
+                Assert.False(delete.IsEnabled);
+                delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.IsOpen = false; Pump();
+            }
+            Assert.Equal(0, requests);
+            window.ToggleCollapsed(false);
+            provider.Toggle(); Pump();
+            Assert.False(vm.IsDeleteLocked);
+            Assert.True(cross.IsEnabled);
+            cross.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, requests);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void LockedListRowsDisableSingleDeletionAndOnlyAllowMixedSelectionDeletion() => Sta(() =>
+    {
+        var window = new MainWindow { AllowClose = true, Width = 430 };
+        try
+        {
+            var locked = new Note { Body = "보관", IsDeleteLocked = true };
+            var other = new Note { Body = "일반", UpdatedAt = locked.UpdatedAt.AddDays(-1) };
+            window.SetNotes([locked, other]);
+            window.Show(); Pump();
+            var list = (ListBox)window.FindName("NoteList");
+            var delete = (Button)window.FindName("DeleteSelectedButton");
+            var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+            var card = Descendants<Grid>(row).Single(g => g.ContextMenu is not null);
+            var menu = card.ContextMenu!;
+            menu.PlacementTarget = card;
+            list.SelectedIndex = 0;
+            menu.IsOpen = true; Pump();
+            var commands = menu.Items.OfType<MenuItem>().Where(i => i.Header.ToString()!.Contains("휴지통")).ToArray();
+            Assert.Equal(2, commands.Length);
+            Assert.All(commands, item => Assert.False(item.IsEnabled));
+            Assert.False(delete.IsEnabled);
+            list.SelectAll(); Pump();
+            Assert.False(commands[0].IsEnabled);
+            Assert.True(commands[1].IsEnabled);
+            menu.IsOpen = false; Pump();
+            Assert.True(delete.IsEnabled);
+            Assert.Contains("잠금 1개 제외", ((TextBlock)window.FindName("SectionLabel")).Text);
+            Render(window, "locked-list.png");
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void NoteCrossRequestsDeletionAndHideRemainsASeparateMenuCommand() => Sta(() =>
     {
         using var vm = new NoteViewModel(new Note { Body = "보관할 메모" }, _ => Task.CompletedTask);
@@ -402,7 +481,7 @@ public sealed class NoteUiRegressionTests
             var root = (Grid)window.FindName("Root");
             Assert.Equal(22, root.RowDefinitions[0].ActualHeight);
             Assert.Equal(new Thickness(8, 7, 8, 7), window.Editor.Padding);
-            var pin = Assert.Single(Descendants<ToggleButton>(root), button => button is not CheckBox);
+            var pin = Assert.Single(Descendants<ToggleButton>(root), button => button.Name == "PinToggle");
             var head = (System.Windows.Shapes.Path)pin.Template.FindName("PinHead", pin);
             Assert.Equal(Colors.Transparent, ((SolidColorBrush)head.Fill).Color);
             pin.IsChecked = true; Pump();
